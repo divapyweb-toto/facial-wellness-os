@@ -195,3 +195,19 @@ Deno.test("25-11 regalo BF: REGALO_INHALADOR suma la nota de armado del regalo (
   assertEquals(todos(sinRegalo).map((p) => p.armado), [[]]);
   assert((textoLista(conRegalo, AHORA) ?? "").includes("<b>🎁 + 1 Inhalador de Menta (regalo)</b>"));
 });
+
+Deno.test("28-11 Ver mapa > 24 h: sale en No despachar con el aviso y lo resuelve administración; < 24 h, como siempre", async () => {
+  const { verMapaTrabado, QUIEN_VER_MAPA } = await import("./logica.ts");
+  const ahora = new Date("2026-11-28T15:00:00Z");
+  assertEquals(verMapaTrabado("Ver mapa", "2026-11-27T14:00:00Z", ahora), "25 h");
+  assertEquals(verMapaTrabado("", "2026-11-20T14:00:00Z", ahora), "8 días");
+  assertEquals(verMapaTrabado("Ver mapa", "2026-11-28T01:00:00Z", ahora), null);
+  assertEquals(verMapaTrabado("Asunción", "2026-11-20T14:00:00Z", ahora), null);
+  assertEquals(verMapaTrabado("Ver mapa", null, ahora), null);
+  const fila = (n: number, confirmado: string) => ({ ...ped(n, "CONFIRMADO", [["Raspador de Lengua", 1]], { shipping_address: { city: "Ver mapa", address1: "-25.28220, -57.63510" } }), confirmado_en: confirmado });
+  const cob = new Map([["Ver mapa", { ciudad_reconocida: false, sin_cobertura: false, sugerido: null }]]);
+  const l = armarLista([fila(1401, "2026-11-25T14:00:00Z"), fila(1402, "2026-11-28T12:00:00Z")], [], new Set(), ahora, cob);
+  const viejo = l.noDespachar.find((x) => x.p.nombre === "#1401"), nuevo = l.noDespachar.find((x) => x.p.nombre === "#1402");
+  assertEquals([viejo?.quien, nuevo?.quien], [QUIEN_VER_MAPA, "sistema"]);
+  assert(viejo!.motivo.includes("hace 3 días") && viejo!.motivo.includes("Ver mapa"));
+});

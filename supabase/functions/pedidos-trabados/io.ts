@@ -215,31 +215,37 @@ export async function completarDireccion(orderId: number, notas: string): Promis
 }
 
 /**
- * 15-10: ciudad (y departamento) de un pin. Nominatim bloquea a Supabase (403): Photon con espera larga y, si no
- * responde, BigDataCloud (sin clave). Volumen mínimo: solo pedidos con ciudad "Ver mapa", una vez cada uno.
+ * 28-11: ciudad (y departamento) de un pin, consultada DESDE LA BASE (rpc pin_ciudad, migración 20261128000001). Desde
+ * las funciones de Supabase Photon da 403, BigDataCloud bloqueó la IP ("no server-side") y Nominatim da 403; desde la
+ * base (pg_net) Photon y Nominatim responden. La respuesta llega después: 'pendiente' = se reintenta en la próxima corrida
+ * (la base reintenta cada 50 min, hasta 4 veces). Un error de la base también cuenta como pendiente (no gasta el intento).
  */
-export async function ciudadDePin(lat: number, lng: number): Promise<{ ciudad: string; depto: string | null } | null> {
-  try {
-    const r = await fetch(`https://photon.komoot.io/reverse?lat=${lat}&lon=${lng}&lang=default`, {
-      headers: { "User-Agent": "VoltraOS/1.0" }, signal: AbortSignal.timeout(15_000),
-    });
-    if (r.ok) {
-      const p = ((await r.json()) as { features?: Array<{ properties?: Obj }> }).features?.[0]?.properties ?? {};
-      const ciudad = txt(p.city) || txt(p.town) || txt(p.village) || txt(p.county);
-      if (ciudad) return { ciudad, depto: txt(p.state) || null };
-    }
-  } catch { /* sigue con el otro */ }
-  try {
-    const r = await fetch(`https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${lat}&longitude=${lng}&localityLanguage=es`, {
-      signal: AbortSignal.timeout(15_000),
-    });
-    if (r.ok) {
-      const d = (await r.json()) as Obj;
-      const ciudad = txt(d.city) || txt(d.locality);
-      if (ciudad && txt(d.countryCode) === "PY") return { ciudad, depto: txt(d.principalSubdivision) || null };
-    }
-  } catch { /* sin ciudad */ }
-  return null;
+export type ResultadoPin = { estado: "ok"; ciudad: string; depto: string | null } | { estado: "pendiente" } | { estado: "fallo"; detalle: string };
+export async function ciudadDePin(lat: number, lng: number): Promise<ResultadoPin> {
+  const { data, error } = await db().rpc("pin_ciudad", { p_lat: lat, p_lng: lng });
+  if (error) { console.warn("pin_ciudad:", error.message); return { estado: "pendiente" }; }
+  return interpretarPin(data);
+}
+
+/** Respuesta de pin_ciudad → resultado (exportado para las pruebas). */
+export function interpretarPin(data: unknown): ResultadoPin {
+  const o = (data ?? {}) as Obj;
+  const limpio = (x: unknown) => (typeof x === "string" ? x.trim() : "");
+  const ciudad = limpio(o.ciudad);
+  if (o.estado === "ok" && ciudad) return { estado: "ok", ciudad, depto: limpio(o.depto) || null };
+  if (o.estado === "pendiente") return { estado: "pendiente" };
+  if (o.estado === "fuera") return { estado: "fallo", detalle: "el pin no está en Paraguay" };
+  if (o.estado === "fallo") return { estado: "fallo", detalle: `sin ciudad después de ${Number(o.intentos) || 0} intentos (${limpio(o.detalle).replace(/;$/, "") || "sin detalle"})` };
+  return { estado: "pendiente" };
+}
+
+/** 28-11: lo devuelve una acción del pin cuando la consulta sigue en curso: se suelta el candado y se reintenta. */
+export const PIN_PENDIENTE = "pin_pendiente";
+
+/** 28-11: suelta un candado auto_* (para reintentar en la próxima corrida). */
+export async function soltarCandado(id: string): Promise<void> {
+  const { error } = await db().from("eventos_crudos").delete().eq("fuente", "shopify").eq("id_externo", id);
+  if (error) throw new Error(`eventos_crudos (soltar): ${error.message}`);
 }
 
 /** 05-11: nombre de la ciudad según la tabla de tarifas (PaP sin estimar o Lucero); null si ningún courier la tiene. */
@@ -260,7 +266,9 @@ async function ciudadDeTabla(ciudad: string): Promise<string | null> {
 async function corroborarCiudadPin(orderId: number, p: Pick<PedidoAbierto, "direccion" | "notas" | "ciudad">): Promise<string | null> {
   const c = coordenadasPin(p);
   if (!c) return null;
-  const lugar = await ciudadDePin(c.lat, c.lng);
+  const res = await ciudadDePin(c.lat, c.lng);
+  if (res.estado === "pendiente") return PIN_PENDIENTE;
+  const lugar = res.estado === "ok" ? res : null;
   const [canonEscrita, canonPin] = await Promise.all([ciudadDeTabla(p.ciudad), lugar ? ciudadDeTabla(lugar.ciudad) : Promise.resolve(null)]);
   const d = decidirCiudadPin({ escrita: p.ciudad, pin: lugar?.ciudad ?? null, canonEscrita, canonPin });
   if (!d.cambiar) return null;
@@ -278,8 +286,10 @@ async function corroborarCiudadPin(orderId: number, p: Pick<PedidoAbierto, "dire
 async function cargarCiudadDePin(orderId: number, p: Pick<PedidoAbierto, "direccion" | "notas">): Promise<string | null> {
   const c = coordenadasPin(p);
   if (!c) return "sin pin";
-  const lugar = await ciudadDePin(c.lat, c.lng);
-  if (!lugar) return "no se pudo leer la ciudad del pin (Photon y BigDataCloud)";
+  const res = await ciudadDePin(c.lat, c.lng);
+  if (res.estado === "pendiente") return PIN_PENDIENTE;
+  if (res.estado === "fallo") return `no se pudo leer la ciudad del pin: ${res.detalle}`;
+  const lugar = res;
   const r = await gql<{ orderUpdate: { userErrors: Array<{ message: string }> } }>(
     `mutation($i: OrderInput!) { orderUpdate(input: $i) { userErrors { message } } }`,
     { i: { id: `gid://shopify/Order/${orderId}`, shippingAddress: { city: lugar.ciudad, ...(lugar.depto ? { province: lugar.depto } : {}) } } },

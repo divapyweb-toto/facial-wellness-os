@@ -14,7 +14,7 @@ import { regalosDe } from "../_shared/regalos.ts";
 import { sugerirTransportadora } from "../_shared/transportadoras.js";
 import { decidirSalida, direccionUtilizable, esCancelado, esConfirmado } from "../_shared/sale_hoy.js";
 
-export interface PedidoShopify { nombre: string | null; estado_envio: string | null; es_borrador: boolean | null; creado_en: string; raw: Record<string, unknown> | null }
+export interface PedidoShopify { nombre: string | null; estado_envio: string | null; es_borrador: boolean | null; creado_en: string; raw: Record<string, unknown> | null; /** 28-11: para el aviso de "Ver mapa" > 24 h */ confirmado_en?: string | null }
 export interface VentaDespacho { n_referencia: string; transportadora: string | null; despachado_at: string | null }
 
 export const NOTA_ARMADO_KIT = "ARMAR: 1 botella + 1 tiras";
@@ -27,6 +27,18 @@ const tagsDe = (raw: Record<string, unknown> | null): string[] => {
 };
 const tiene = (tags: string[], t: string) => tags.includes(t);
 const conPrefijo = (tags: string[], p: string) => tags.find((t) => t.startsWith(p)) ?? null;
+
+/** 28-11: un pedido confirmado con ciudad "Ver mapa" (o vacía) hace 24 h o más ya no lo resuelve el sistema solo. */
+export const QUIEN_VER_MAPA = "administración";
+/** Texto de cuánto hace ("26 h", "3 días") si la ciudad es "Ver mapa"/vacía y pasaron ≥ 24 h desde `desde`; si no, null. */
+export function verMapaTrabado(ciudad: string, desde: string | null | undefined, ahora: Date): string | null {
+  if (!/^(ver mapa)?$/i.test(String(ciudad ?? "").trim())) return null;
+  const t = Date.parse(String(desde ?? ""));
+  if (!Number.isFinite(t)) return null;
+  const h = Math.floor((ahora.getTime() - t) / 3_600_000);
+  if (h < 24) return null;
+  return h < 48 ? `${h} h` : `${Math.floor(h / 24)} días`;
+}
 
 /** '#1135' → 'VT-1135'. */
 export const refVoltra = (nombre: string | null) => `VT-${String(nombre ?? "").replace(/^#/, "").trim()}`;
@@ -224,7 +236,12 @@ export function armarLista(filas: PedidoShopify[], ventas: VentaDespacho[], refs
     }
     if (!r.sale) {
       if (r.clave === "sin_confirmar") out.sinConfirmar++;
-      else out.noDespachar.push({ p, clave: r.clave, quien: r.quien, motivo: `${r.motivo}: ${r.detalle} · resuelve ${r.quien}` });
+      else {
+        const trabado = verMapaTrabado(p.ciudad, f.confirmado_en ?? f.creado_en, ahora);
+        out.noDespachar.push(trabado
+          ? { p, clave: r.clave, quien: QUIEN_VER_MAPA, motivo: `⚠️ hace ${trabado} con ciudad "Ver mapa": el sistema no pudo leer la ciudad del pin · resuelve ${QUIEN_VER_MAPA} (cargá la ciudad del pin en Shopify)` }
+          : { p, clave: r.clave, quien: r.quien, motivo: `${r.motivo}: ${r.detalle} · resuelve ${r.quien}` });
+      }
       continue;
     }
     // Enrique 27-10: "ya está pagada no necesita cobranza" → pagado sin courier con cobranza: va por el que llegue.

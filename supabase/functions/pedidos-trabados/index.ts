@@ -5,7 +5,7 @@
 import { conServiceRole } from "../_shared/auth_servicio.ts";
 import { db } from "../_shared/db.ts";
 import { marcarPreparado } from "../_shared/shopify_preparar.ts";
-import { cancelarEnShopify, candadosTomados, coberturaCiudades, ejecutar, estadoSinCobertura, etiqueta, idCandadoAuto, pedidosAbiertos, registrarError, tomarCandado } from "./io.ts";
+import { cancelarEnShopify, candadosTomados, coberturaCiudades, ejecutar, estadoSinCobertura, etiqueta, idCandadoAuto, pedidosAbiertos, PIN_PENDIENTE, registrarError, soltarCandado, tomarCandado } from "./io.ts";
 import { accionesPara, revisarCoberturaDe } from "./logica.ts";
 import { avisoRutaPap } from "./aviso_ruta_pap.ts";
 import { sincronizarCancelaciones } from "./cancelaciones_ventas.ts";
@@ -43,6 +43,12 @@ async function automatico(simular: boolean) {
       }
       if (!(await tomarCandado(id, { pedido: p.nombre, accion: a }))) continue;
       const e = await ejecutar(a, p.shopifyOrderId, p.notas, p.direccion, p.ciudad).catch((x) => String(x));
+      // 28-11: la ciudad del pin todavía se está consultando (desde la base): se suelta el candado y se reintenta.
+      if (e === PIN_PENDIENTE) {
+        await soltarCandado(id).catch((x) => registrarError(id, `no se pudo soltar el candado: ${x}`));
+        hechos.push({ pedido: p.nombre, accion: a, ok: true, error: "pendiente: se reintenta" });
+        continue;
+      }
       if (e) await registrarError(id, e);
       hechos.push({ pedido: p.nombre, accion: a, ok: !e, ...(e ? { error: e } : {}) });
     }
