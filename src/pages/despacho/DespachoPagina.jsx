@@ -17,6 +17,7 @@ import { leerProgramacion, estadoProgramacion, programacionDesdeShopify } from '
 import { placeholderEntregaLucero, guiaLucero } from '../../lib/rendicionLucero'
 import { familiaProducto } from '../../lib/recompra'
 import { notaArmado } from '../../lib/armado'
+import { contenidoPaquete, direccionGuia, renglonesPaquete } from '../../lib/guia'
 import { precioSugerido } from '../../lib/pedidos'
 import { fetchAll, fetchAllSafe } from '../../lib/fetchAll'
 import { construirHistorialClientes, evaluarRiesgo, motivoRiesgo, normalizarTel } from '../../lib/riesgoCliente'
@@ -586,7 +587,8 @@ function colapsarPorReferencia(pedidos) {
   }
   return orden.map(key => {
     const items = grupos.get(key)
-    if (items.length === 1) return items[0]
+    // 30-11: contenido del paquete sumado por producto ("Inhalador nasal de menta: 3 unidades + Parches bucales: 1 paquete").
+    if (items.length === 1) return { ...items[0], contenido: contenidoPaquete(items) }
     const base = items[0]
     const descripcionCombinada = base.descripcionCombinada
       || items.map(it => `${getDesc(it.producto_nombre, it.cantidad)} x${it.cantidad}`).join(' + ')
@@ -603,6 +605,8 @@ function colapsarPorReferencia(pedidos) {
       esMultiProducto: true,
       numLineas: items.length,
       descripcionCombinada,
+      contenido: contenidoPaquete(items),
+      renglones: renglonesPaquete(items),
       tipoCombinado,
       armado: items.map(armadoDe).find(Boolean) || '',
       cantidad: 1,           // el paquete es 1 bulto — cada producto ya lleva su "xN" en la descripción
@@ -636,8 +640,9 @@ function notasLucero(p) {
 // la entrega programada (la planilla de PaP no tiene columna de observaciones).
 // 11-11 (VT-1224/1225): con 1 solo producto y más de 1 unidad, Raspador y Parches salían sin la cantidad (la columna
 // CANTIDAD es bultos = 1). Ahora siempre "xN", igual que en el pedido mixto.
+// 30-11: mismo contenido que la guía, sumado por producto ("Inhalador nasal de menta: 3 unidades + Parches bucales: 1 paquete (30 u)").
 function descProductoCourier(p) {
-  return p.esMultiProducto ? p.descripcionCombinada : `${getDesc(p.producto_nombre, p.cantidad)} x${parseInt(p.cantidad) || 1}`
+  return p.contenido || contenidoPaquete([p])
 }
 
 function descripcionPaP(p) {
@@ -739,9 +744,10 @@ async function descargarGuiasDOCX(pedidos) {
         width: { size: ANCHO_VALOR, type: WidthType.DXA },
         borders: BORDES_TABLA,
         margins: { top: 46, bottom: 46, left: 0, right: 0 },
-        children: [new Paragraph({ spacing: { after: 0 }, children: [
-          new TextRun({ text: String(valor || '—'), size: opciones.destacado ? 28 : 25, bold: !!opciones.destacado }),
-        ] })],
+        // 30-11: un valor puede ser una lista (una línea por producto en CONTENIDO).
+        children: (Array.isArray(valor) && valor.length ? valor : [valor]).map((v) => new Paragraph({ spacing: { after: 0 }, children: [
+          new TextRun({ text: String(v || '—'), size: opciones.chico ? 20 : opciones.destacado ? 28 : 25, bold: !!opciones.destacado }),
+        ] })),
       }),
     ],
   })
@@ -811,13 +817,19 @@ async function descargarGuiasDOCX(pedidos) {
     }))
 
     // ── DESTINATARIO ──
+    // 30-11: la dirección sin links ni coordenadas sueltas, y UN solo link corto al pin (VT-1329 salía con un número
+    // suelto y dos links cortados). El punto de referencia, si el cliente lo dio, va aparte.
+    const dir = direccionGuia(p.direccion)
+    const refDir = String(p.referencia_dir || '').trim()
     children.push(
       seccion('DESTINATARIO'),
       tabla([
         fila('NOMBRE', p.cliente_nombre, { destacado: true }),
-        fila('DIRECCIÓN', p.direccion),
+        fila('TELÉFONO', p.telefono, { destacado: true }),
         fila('CIUDAD', p.ciudad, { destacado: true }),
-        fila('TELÉFONO', p.telefono),
+        fila('DIRECCIÓN', dir.texto || p.direccion),
+        ...(refDir && refDir !== 'N/A' ? [fila('REFERENCIA', refDir)] : []),
+        ...(dir.mapa ? [fila('MAPA', dir.mapa, { chico: true })] : []),
       ]),
     )
 
@@ -825,11 +837,9 @@ async function descargarGuiasDOCX(pedidos) {
     children.push(
       seccion('PEDIDO'),
       tabla([
-        fila('PRODUCTO', String(p.esMultiProducto ? p.tipoCombinado : getTipo(p.producto_nombre)).replace(/\s*Facial Wellness/gi, ''), { destacado: true }),
-        p.esMultiProducto
-          ? fila('DETALLE', p.descripcionCombinada)
-          : fila('CANTIDAD', `${p.cantidad || 1} unidad${(p.cantidad || 1) === 1 ? '' : 'es'}`),
-        fila('REFERENCIA', codigo || p.n_referencia || '—'),
+        // 30-11 (Enrique): "producto A: N unidades + producto B: N", sumado por producto, una línea por producto.
+        fila('CONTENIDO', (p.renglones || renglonesPaquete([p])).map((r, k) => `${k ? '+ ' : ''}${r.producto}: ${r.cantidad} ${r.unidad}`), { destacado: true }),
+        fila('BULTOS', '1'),
         // 26-10: JawFlex ×3 → uno de cada nivel, para quien arma el paquete.
         ...(armadoDe(p) ? [fila('ARMAR', armadoDe(p).replace(/^ARMAR:\s*/, ''), { destacado: true })] : []),
         // 13-10: entrega programada, bien visible para el repartidor.

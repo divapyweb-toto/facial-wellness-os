@@ -31,21 +31,22 @@ try {
   // Lo que escribe la columna PRODUCTO de Lucero (y la DESCRIPCION de PaP) para un paquete ya colapsado.
   const producto = (p) => D.descProductoCourier ? D.descProductoCourier(p) : (p.esMultiProducto ? p.descripcionCombinada : D.getDesc(p.producto_nombre, p.cantidad))
 
-  ok('producto: 2 raspadores → "… x2"; 3 parches → "… x3"', () => {
+  // 30-11 (Enrique): "producto: N unidades", sumado por producto (antes "… x2").
+  ok('producto: 2 raspadores → "Raspador de lengua: 2 unidades"; 3 parches → "3 paquetes"', () => {
     const [r] = D.colapsarPorReferencia(D.mapearGrupoAPedidos([fila('#9101')]))
-    assert.match(producto(r), /x2$/)
+    assert.match(producto(r), /: 2 (unidades|paquetes|pares)/)
     const [pa] = D.colapsarPorReferencia(D.mapearGrupoAPedidos([fila('#9102', { 'Lineitem name': 'Parches Bucales: dormí por la nariz', 'Lineitem quantity': '3' })]))
-    assert.match(producto(pa), /Parches bucales \(30 unidades\) x3$/)
+    assert.equal(producto(pa), 'Parches bucales: 3 paquetes (30 u c/u)')
   })
-  ok('producto: 1 unidad → "x1"; el mixto sigue igual ("x1 + … x2")', () => {
+  ok('producto: 1 unidad en singular; el mixto "A: N + B: N"', () => {
     const [u] = D.colapsarPorReferencia(D.mapearGrupoAPedidos([fila('#9103', { 'Lineitem quantity': '1' })]))
-    assert.match(producto(u), /x1$/)
+    assert.match(producto(u), /: 1 (unidad|paquete|par)/)
     const mix = D.colapsarPorReferencia(D.mapearGrupoAPedidos([
       fila('#9104', { 'Lineitem name': 'Botella Deportiva Flexible: se enrolla y no pesa', 'Lineitem quantity': '1' }),
       { Name: '#9104', 'Lineitem name': 'Inhalador de Menta: frescura en 1 respiro', 'Lineitem quantity': '2', 'Lineitem price': '0' },
     ]))
     assert.equal(mix.length, 1)
-    assert.equal(producto(mix[0]), 'Botella Flexible Flow 500 Negro x1 + Inhalador de menta (2 unidades) x2')
+    assert.equal(producto(mix[0]), 'Botella Flexible: 1 unidad + Inhalador nasal de menta: 2 unidades')
   })
   ok('referencia: la toma de la nota del pedido (Notes) como la escribe el bot', () => {
     const [p] = D.mapearGrupoAPedidos([fila('#9105', { 'Shipping Address2': 'Esquina Inventada', Notes: 'Pedido creado por el vendedor con IA (WhatsApp).\nCalle: Calle Inventada 123\nReferencia: Esquina Inventada' })])
