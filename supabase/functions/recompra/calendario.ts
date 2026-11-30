@@ -15,6 +15,7 @@
 // salen de config_wa.recompra (supabase/seed_recompra.sql), nunca de este archivo.
 
 import { partesAsuncion } from "../_shared/horario.ts";
+import { cantidadActual } from "../_shared/pedido_actual.ts";
 
 export type TipoPlan = "M1" | "M2" | "CRUZADA" | "LANZAMIENTO";
 export type TipoProducto = "consumible" | "pack" | "unico";
@@ -210,11 +211,12 @@ export function lineasDesdeRaw(raw: unknown): LineaPedido[] {
     : Array.isArray(li.edges)
     ? (li.edges as unknown[]).map((e) => obj(e).node)
     : [];
-  return items.map((i) => {
+  // 30-11: línea quitada al editar el pedido (cantidad actual 0) no genera recompra.
+  return items.filter((i) => cantidadActual(i, r) > 0).map((i) => {
     const it = obj(i);
     const l: LineaPedido = {
       titulo: String(it.title ?? it.name ?? ""),
-      cantidad: Math.max(1, Number(it.quantity ?? 1) || 1),
+      cantidad: Math.max(1, cantidadActual(it, r)),
     };
     const h = handleDeLinea(it);
     if (h) l.handle = h;

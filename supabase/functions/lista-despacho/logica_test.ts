@@ -211,3 +211,16 @@ Deno.test("28-11 Ver mapa > 24 h: sale en No despachar con el aviso y lo resuelv
   assertEquals([viejo?.quien, nuevo?.quien], [QUIEN_VER_MAPA, "sistema"]);
   assert(viejo!.motivo.includes("hace 3 días") && viejo!.motivo.includes("Ver mapa"));
 });
+
+Deno.test("30-11: pedido editado en Shopify cobra el total actual y no arma la línea quitada (#1327/#1332)", () => {
+  const editado = ped(30, "CONFIRMADO", [], {
+    total_price: "207000", current_total_price: "158000",
+    line_items: [{ name: "Raspador de Lengua", quantity: 2, current_quantity: 2 }, { name: "Parches Bucales", quantity: 1, current_quantity: 0 }],
+  });
+  const l = armarLista([editado], [], new Set(), AHORA);
+  const p = [...l.porCourier.values()].flat().find((x) => x.nombre === "#30")!;
+  assertEquals(p.total, 158000);
+  const t = textoLista(l, AHORA)!;
+  assert(t.includes("Cobrar Gs 158.000") && !t.includes("207.000"));
+  assert(!/Parches/i.test(t));
+});

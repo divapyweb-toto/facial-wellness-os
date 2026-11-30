@@ -4,6 +4,7 @@
 // Voltra OS manda: la sincronización reescribe en Shopify este número (nunca menos de 0).
 import type { OpcionesAviso } from "../_shared/telegram_politica.ts";
 import { regalosDe } from "../_shared/regalos.ts";
+import { cantidadActual, lineasActuales } from "../_shared/pedido_actual.ts";
 
 export type Familia = "Inhalador" | "Kit Deporte" | "Raspador" | "Tiras" | "Parches" | "Pack" | "JawFlex" | "Botella" | "Bebird" | "Otros";
 export function familia(texto: string): Familia {
@@ -29,7 +30,7 @@ export interface PedidoPendiente { lineas: Array<{ titulo: string; cantidad: num
  *  línea a ₲0 porque SIFEN rechaza precio 0). Así Shopify no vende el inhalador que ya está prometido de regalo. */
 export function lineasPendiente(lineItems: ReadonlyArray<Record<string, unknown>>, tags: readonly string[]): PedidoPendiente["lineas"] {
   return [
-    ...lineItems.map((l) => ({ titulo: String(l.title ?? l.name ?? ""), cantidad: Number(l.quantity) || 1 })),
+    ...lineasActuales({ line_items: lineItems }).map((l) => ({ titulo: String(l.title ?? l.name ?? ""), cantidad: cantidadActual(l) })),
     ...regalosDe(tags).map((r) => ({ titulo: r.titulo, cantidad: r.cantidad })),
   ];
 }

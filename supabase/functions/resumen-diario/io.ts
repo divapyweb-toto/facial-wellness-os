@@ -1,5 +1,6 @@
 // resumen-diario · I/O: Supabase (solo lectura de negocio), Meta Graph API (solo GET) y Telegram (1 mensaje).
 import { db } from "../_shared/db.ts";
+import { cantidadActual, lineasActuales } from "../_shared/pedido_actual.ts";
 import { GRAPH_VERSION } from "../_shared/meta_capi.ts";
 import { CONJUNTO_PRUEBA, type CampanaMeta, type DatosMeta, DESDE_BOT_V33, familia, type Pedido, type PedidoParado, type RendicionAtrasada, sumarDias } from "./logica.ts";
 
@@ -22,7 +23,7 @@ export async function leerPedidos(desdeIso: string): Promise<Pedido[]> {
     esBorrador: p.es_borrador === true,
     nota: String(p.note ?? ""),
     ciudad: String(p.city ?? ""),
-    lineas: ((p.line_items ?? []) as Obj[]).map((l) => ({ titulo: String(l.title ?? l.name ?? ""), cantidad: n(l.quantity) || 1 })),
+    lineas: lineasActuales({ line_items: p.line_items ?? [], cancelled_at: p.cancelled_at }).map((l) => ({ titulo: String(l.title ?? l.name ?? ""), cantidad: cantidadActual(l, { cancelled_at: p.cancelled_at }) })),
     estadoConfirmacion: (p.estado_confirmacion as string) ?? null,
     estadoEnvio: (p.estado_envio as string) ?? null,
     clienteId: (p.cliente_id as string) ?? null,

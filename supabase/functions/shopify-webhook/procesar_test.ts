@@ -739,3 +739,26 @@ Deno.test("27-10: no despachable y entrega programada → destino enrique con su
   assertEquals((optsP[0] as { tipo: string; destino: string }).tipo, "entrega_programada_courier");
   assertEquals((optsP[0] as { tipo: string; destino: string }).destino, "enrique");
 });
+
+Deno.test("30-11: pedido editado guarda el total y los productos ACTUALES (REST y GraphQL)", () => {
+  const rest = normalizarDesdeWebhook("orders/updated", pedidoRest({
+    total_price: "207000.00", current_total_price: "158000.00",
+    line_items: [{ title: "Raspador", quantity: 2, current_quantity: 2 }, { title: "Parches", quantity: 1, current_quantity: 0 }],
+  }));
+  assertEquals(rest.total, 158000);
+  assertEquals(rest.productos, "2 Raspador");
+  const borrador = normalizarDesdeWebhook("draft_orders/create", pedidoRest());
+  assertEquals(borrador.total, 129000);
+  const gql = normalizarDesdeGraphQL({
+    id: "gid://shopify/Order/5550009", legacyResourceId: "5550009", name: "#1009",
+    totalPriceSet: { shopMoney: { amount: "207000.0" } }, currentTotalPriceSet: { shopMoney: { amount: "158000.0" } },
+    lineItems: { nodes: [{ title: "Raspador", quantity: 2, currentQuantity: 2 }, { title: "Parches", quantity: 1, currentQuantity: 0 }] },
+  });
+  assertEquals(gql.total, 158000);
+  assertEquals(gql.productos, "2 Raspador");  const canc = normalizarDesdeWebhook("orders/cancelled", pedidoRest({
+    cancelled_at: "2026-11-20T10:00:00-03:00", total_price: "158000.00", current_total_price: "0.00",
+    line_items: [{ title: "Raspador", quantity: 2, current_quantity: 0 }],
+  }));
+  assertEquals(canc.total, 158000); // cancelado: Shopify pone 0, se guarda lo que era
+  assertEquals(canc.productos, "2 Raspador");
+});

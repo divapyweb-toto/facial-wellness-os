@@ -11,6 +11,7 @@
 // cobertura" sino "faltan datos: ciudad" (#1150).
 import { escaparHtml, notaArmado } from "../_shared/telegram_formato.ts";
 import { regalosDe } from "../_shared/regalos.ts";
+import { cantidadActual, lineasActuales, totalActual } from "../_shared/pedido_actual.ts";
 import { sugerirTransportadora } from "../_shared/transportadoras.js";
 import { decidirSalida, direccionUtilizable, esCancelado, esConfirmado } from "../_shared/sale_hoy.js";
 
@@ -127,7 +128,8 @@ function aPedido(f: PedidoShopify, venta: VentaDespacho | undefined, ciudadElegi
   const raw = f.raw ?? {};
   const tags = tagsDe(raw);
   const dir = (raw.shipping_address ?? raw.billing_address ?? {}) as Record<string, unknown>;
-  const lineas = (Array.isArray(raw.line_items) ? raw.line_items : []).map((li: Record<string, unknown>) => ({ nombre: String(li.name ?? li.title ?? ""), cantidad: Number(li.quantity ?? 1) || 1 }));
+  // 30-11: cantidades y total ACTUALES (pedido editado: #1327/#1332 sin la línea de Parches, 158.000 y no 207.000).
+  const lineas = lineasActuales(raw).map((li) => ({ nombre: String(li.name ?? li.title ?? ""), cantidad: cantidadActual(li, raw) }));
   const nota = String(raw.note ?? "");
   // 05-11: el atributo "Ciudad" de Releasit es lo que escribió el cliente; el Shipping City lo corrige el sistema con el
   // pin (CIUDAD_POR_PIN manda). Si el atributo no es una ciudad conocida, armarLista cambia al Shipping City (#1150, #1205).
@@ -138,7 +140,7 @@ function aPedido(f: PedidoShopify, venta: VentaDespacho | undefined, ciudadElegi
   const armado = [...new Set([...lineas.flatMap((l) => [esKit(l.nombre) ? NOTA_ARMADO_KIT : "", notaArmado(l.nombre, l.cantidad)]),
     ...regalosDe(tags).map((r) => r.nota)].filter(Boolean))];
   const forzado = productoRuteo(lineas);
-  const total = Math.round(Number(raw.total_price ?? 0)) || 0;
+  const total = Math.round(totalActual(raw) ?? 0) || 0;
   // 16-11: sin courier en Ventas → el motor (si está activo). Sin respuesta del motor → lista de respaldo, marcado.
   let courier = courierDeVenta(venta);
   let motorSinRespuesta = false;

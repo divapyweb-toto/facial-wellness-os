@@ -29,6 +29,7 @@
 //     con la ventana cerrada no salen (mejor nada que pedirle plata a quien ya pagó).
 
 import { avisoParaCourier, datosCourierDesdeRaw } from "../_shared/texto_courier.ts";
+import { cantidadActual } from "../_shared/pedido_actual.ts";
 import { alas8DeFecha, fechaLocal, leerEntregaProgramada, textoEntregaProgramada, textoFecha } from "../_shared/plazo_zona.ts";
 import {
   CLAVE_CONFIG_PAGO_ANTICIPADO,
@@ -461,8 +462,8 @@ export function datosDesdePedido(p: Pedido | null): Obj {
     .map((i) => {
       const it = obj(i);
       const titulo = str(it.title) ?? str(it.name);
-      const cant = Number(it.quantity ?? 1);
-      return titulo ? `${cant} ${titulo}` : null;
+      const cant = cantidadActual(it, raw); // 30-11: línea quitada al editar = 0 → no va
+      return titulo && cant > 0 ? `${cant} ${titulo}` : null;
     })
     .filter(Boolean)
     .join(", ");

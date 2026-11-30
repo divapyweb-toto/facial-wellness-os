@@ -24,6 +24,7 @@ import { avisoParaCourier, datosCourierDesdeRaw } from "../_shared/texto_courier
 import { escaparHtml } from "../_shared/telegram_formato.ts";
 import type { OpcionesAviso } from "../_shared/telegram_politica.ts";
 import { verificarHmacShopify } from "../_shared/shopify.ts";
+import { cantidadActual, totalActual } from "../_shared/pedido_actual.ts";
 import { claveOfertaPrioridad, motivoSinOfertaPrioridad, pedidoPagado, PLANTILLA_PAGO_PRIORIDAD } from "../_shared/pago_anticipado.ts";
 import { CONFIG_DEFECTO, envioTerminal, PLANTILLA_ENTREGA_MANANA } from "../procesar-envios/procesar.ts";
 import { coincideBloqueo, LISTA_VACIA, type ListaBloqueo, TAG_BLOQUEADO, textoNotaBloqueo } from "./bloqueo.ts";
@@ -246,12 +247,14 @@ function candidatosTelefono(c: {
   return lista.map(s).filter((x): x is string => !!x);
 }
 
-function productosDe(items: unknown): string | null {
+function productosDe(items: unknown, pedido: unknown): string | null {
   if (!Array.isArray(items)) return null;
   const t = items.map((i) => {
     const o = obj(i);
     const titulo = s(o.title) ?? s(o.name);
-    return titulo ? `${numero(o.quantity) ?? 1} ${titulo}` : null;
+    const cant = cantidadActual(o, pedido);
+    // 30-11: línea quitada al editar el pedido (cantidad actual 0) ya no va.
+    return titulo && cant > 0 ? `${cant} ${titulo}` : null;
   }).filter(Boolean).join(", ");
   return t || null;
 }
@@ -295,8 +298,8 @@ export function normalizarDesdeWebhook(topic: string, p: Dict): PedidoNormalizad
     nombre: s(p.name),
     telefonoCrudo: tels[0] ?? null,
     nombreCliente: nombreDe(s(ship.name), [ship.first_name, ship.last_name], [cust.first_name, cust.last_name]),
-    total: numero(p.total_price),
-    productos: productosDe(p.line_items),
+    total: totalActual(p), // 30-11: current_total_price (pedido editado) → total_price
+    productos: productosDe(p.line_items, p),
     direccion: nombreDe([ship.address1, ship.address2]),
     ciudad: s(ship.city),
     tags: tagsDe(p.tags),
@@ -329,8 +332,8 @@ export function normalizarDesdeGraphQL(n: Dict): PedidoNormalizado {
     nombre: s(n.name),
     telefonoCrudo: tels[0] ?? null,
     nombreCliente: nombreDe(s(ship.name), [ship.firstName, ship.lastName], [cust.firstName, cust.lastName]),
-    total: numero(obj(obj(n.totalPriceSet).shopMoney).amount),
-    productos: productosDe(obj(n.lineItems).nodes),
+    total: totalActual(n), // 30-11: currentTotalPriceSet → totalPriceSet
+    productos: productosDe(obj(n.lineItems).nodes, n),
     direccion: nombreDe([ship.address1, ship.address2]),
     ciudad: s(ship.city),
     tags: tagsDe(n.tags),

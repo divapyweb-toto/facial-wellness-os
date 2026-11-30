@@ -19,7 +19,8 @@ const QUERY = `query($q: String!, $after: String) {
       id legacyResourceId name createdAt cancelledAt phone tags
       customAttributes { key value }
       totalPriceSet { shopMoney { amount } }
-      lineItems(first: 20) { nodes { quantity title } }
+      currentTotalPriceSet { shopMoney { amount } }
+      lineItems(first: 20) { nodes { quantity currentQuantity title } }
       shippingAddress { phone name firstName lastName address1 address2 city }
       billingAddress { phone }
       customer { firstName lastName defaultPhoneNumber { phoneNumber } }

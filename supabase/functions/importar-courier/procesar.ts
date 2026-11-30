@@ -18,6 +18,7 @@
 import type { EstadoEnvio } from '../_shared/tipos.ts'
 import { type Courier, traducirEstado } from '../_shared/estados_courier.ts'
 import { partesAsuncion } from '../_shared/horario.ts'
+import { cantidadActual } from '../_shared/pedido_actual.ts'
 
 export interface FilaCourier {
   referencia?: string | null
@@ -251,9 +252,9 @@ export function productoTexto(p: PedidoImport): string {
   const partes = items
     .map((it) => {
       const t = String(it.title ?? it.name ?? '').trim()
-      const q = Number(it.quantity ?? 1)
+      const q = cantidadActual(it, raw) // 30-11: línea quitada al editar = 0 → no va
       // Mismo formato que el ejemplo de las plantillas de F: '1 Tiras nasales'.
-      return t ? `${Number.isFinite(q) && q > 0 ? q : 1} ${t}` : ''
+      return t && q > 0 ? `${q} ${t}` : ''
     })
     .filter(Boolean)
   return partes.join(', ') || (p.nombre ?? '')
