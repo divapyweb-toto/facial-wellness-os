@@ -12,7 +12,7 @@ import { parseXLSX, combinar } from '../../lib/importarPaP'
 import { tasaPorTransportadora } from '../../lib/riesgoCiudad'
 import { labelTransportadora } from '../../lib/transportadoras'
 import { etiquetaMes } from '../../lib/fechas'
-import { esExportLucero, parsearExportLucero, exportLuceroAEntregas, resumenExportLucero } from '../../lib/exportLucero'
+import { esExportLucero, parsearExportLucero, exportLuceroAEntregas, resumenExportLucero, asociarRefsVoltra } from '../../lib/exportLucero'
 import { linkWhatsAppTracking } from '../../lib/seguimiento'
 import { getPlantillaTrackingLucero } from '../../lib/config'
 import { fetchAll, fetchAllSafe } from '../../lib/fetchAll'
@@ -458,8 +458,16 @@ export default function EntregasPage() {
   const procesarExportLucero = async (filas) => {
     setGuardando(true)
     try {
-      const items = parsearExportLucero(filas)
-      if (!items.length) { toast('El archivo de Lucero no tiene filas', 'error'); return }
+      const crudos = parsearExportLucero(filas)
+      if (!crudos.length) { toast('El archivo de Lucero no tiene filas', 'error'); return }
+      // 01-12: código sin "VT-" ('1109', '1112f') de un pedido de Voltra → se asocia por teléfono e importe; lo dudoso se avisa.
+      let items = crudos, refsAsociadas = [], refsDudosas = []
+      {
+        const { data: ventasRef, error: errRef } = await fetchAllSafe(() => supabase
+          .from('ventas').select('n_referencia, cliente_telefono, total').is('deleted_at', null))
+        if (errRef) toast('Lucero: no pude leer las ventas para asociar códigos sin VT- (se importa igual): ' + errRef.message, 'info')
+        else ({ items, asociados: refsAsociadas, dudosos: refsDudosas } = asociarRefsVoltra(crudos, ventasRef || []))
+      }
       const resumen = resumenExportLucero(items)
 
       // 1) Tracking. 16-11: con su fuente, para que el trigger sepa que es el export.
@@ -549,6 +557,11 @@ export default function EntregasPage() {
 
       avisarVoltraOS('lucero', items)
       setResumenLucero({ ...resumen, guardados, ventasAct, conservadas })
+      if (refsAsociadas.length || refsDudosas.length) {
+        const a = refsAsociadas.map(x => `${x.codigo} → ${x.ref}`).join(', ')
+        const d = refsDudosas.map(x => `${x.codigo} (¿${x.ref}? ${x.motivo})`).join(', ')
+        toast(`Lucero: códigos sin VT-${a ? ` · asociados: ${a}` : ''}${d ? ` · REVISAR: ${d}` : ''}`, d ? 'error' : 'info')
+      }
       const avisoConservadas = conservadas.length ? ` · ${conservadas.length} ya rendida${conservadas.length !== 1 ? 's' : ''} con montos distintos: se conservó la rendición` : ''
       if (errorMsg) toast('Lucero: error al guardar — ' + errorMsg, 'error')
       else if (erroresVentas.length) toast(`Lucero: ${guardados} envíos guardados, pero las ventas no se actualizaron bien — ${[...new Set(erroresVentas)].join(' · ')}`, 'error')

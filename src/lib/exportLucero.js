@@ -207,6 +207,47 @@ export function diasEntre(desde, hasta) {
   return n >= 0 ? n : null
 }
 
+// ── 01-12: referencia sin "VT-" de un pedido de Voltra ──
+// Lucero a veces queda con el código sin prefijo ('1109') o con una letra ('1112f'): la fila caía como Facial Wellness,
+// sin venta, y la venta VT quedaba 'pendiente' para siempre (VT-1109/1110/1112/1115/1118, octubre). Se asocia a VT-N
+// solo si el pedido VT-N existe, no hay una venta de Facial Wellness con ese número, y coinciden teléfono (últimos 6
+// dígitos) e importe. Si existe VT-N pero algo no coincide, no se toca y se avisa para revisarlo.
+const digitos = (t) => String(t ?? '').replace(/\D/g, '')
+export function asociarRefsVoltra(items, ventas) {
+  const porRef = new Map()
+  for (const v of ventas || []) {
+    const ref = normalizarRef(v?.n_referencia)
+    if (!ref) continue
+    const g = porRef.get(ref) || { total: 0, tels: new Set() }
+    g.total += Number(v.total) || 0
+    const t = digitos(v.cliente_telefono).slice(-6)
+    if (t.length === 6) g.tels.add(t)
+    porRef.set(ref, g)
+  }
+  const asociados = [], dudosos = []
+  const salida = (items || []).map((it) => {
+    if (!it || esRefVoltra(it.referencia)) return it
+    const m = /^\s*#?\s*0*(\d{3,6})\s*[a-z]?\s*$/i.exec(String(it.codigo ?? it.referencia ?? ''))
+    if (!m) return it
+    const vt = `VT-${parseInt(m[1], 10)}`
+    const g = porRef.get(vt)
+    if (!g) return it
+    if (porRef.has(String(parseInt(m[1], 10)))) { dudosos.push({ codigo: it.codigo, ref: vt, motivo: 'también hay una venta de Facial Wellness con ese número' }); return it }
+    const tel = digitos(it.telefono).slice(-6)
+    const telOk = tel.length === 6 && g.tels.has(tel)
+    const importeOk = Math.round(Number(it.total) || 0) === Math.round(g.total)
+    if (!telOk || !importeOk) {
+      dudosos.push({ codigo: it.codigo, ref: vt, motivo: !telOk ? 'el teléfono no coincide' : 'el importe no coincide' })
+      return it
+    }
+    asociados.push({ codigo: it.codigo, ref: vt })
+    // `clave` conserva la referencia original para la clave de la fila (L-1109): si se armara L-VT-1109 chocaría
+    // con la guía vieja de ese pedido que sigue en el mismo export.
+    return { ...it, clave: it.referencia, referencia: vt }
+  })
+  return { items: salida, asociados, dudosos }
+}
+
 // ── A filas de la tabla `entregas` ──
 // Mismo esquema que el importador de PaP, para que todo el resto del sistema
 // (reportes, ganancia, tasa de entrega) lo lea sin cambios.
@@ -214,7 +255,7 @@ export function exportLuceroAEntregas(items) {
   return (items || []).map(it => ({
     // MISMA clave que usa el placeholder de Despacho y la rendición: así las
     // tres escrituras caen en la misma fila en vez de duplicarse.
-    nro_guia_pap: `L-${it.referencia}`,
+    nro_guia_pap: `L-${it.clave ?? it.referencia}`,
     n_referencia: it.referencia,
     tienda: esRefVoltra(it.referencia) ? 'voltra' : 'fw',
     estado_pap: it.estado,
