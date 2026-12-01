@@ -561,6 +561,52 @@ export interface Horario {
 /** 20-10: envío programado de texto libre (variables.texto). */
 export const PLANTILLA_TEXTO_LIBRE = "texto_libre";
 
+/** 01-12: etiqueta que frena los avisos de despacho y entrega (pedido esperando stock) hasta que se la saca. */
+export const TAG_ESPERA_STOCK = "EN_ESPERA_STOCK";
+
+/**
+ * 01-12 (administración): un aviso de "ya salió / te llega" no corresponde si el pedido está esperando stock
+ * (EN_ESPERA_STOCK) o si se desmarcó como preparado en Shopify: tiene fulfillments y todos quedaron cancelados
+ * (#1280, #1299, #1334 y #1337 el 30-11: recibieron "tu pedido fue despachado" sin haber salido). Un pedido que nunca
+ * se marcó (aviso de importar-courier) no se frena. Al volver a marcarlo, shopify-webhook encola avisos nuevos.
+ */
+export function frenoAvisoDespacho(pedido: Pick<Pedido, "tags" | "raw"> | null): string | null {
+  if (!pedido) return null;
+  if ((pedido.tags ?? []).some((t) => String(t).trim().toUpperCase() === TAG_ESPERA_STOCK)) return "en_espera_stock";
+  const raw = obj(pedido.raw);
+  const fs = String(raw.fulfillment_status ?? "").toLowerCase();
+  const fuls = Array.isArray(raw.fulfillments) ? raw.fulfillments.map(obj) : [];
+  if (fs !== "fulfilled" && fs !== "partial" && fuls.length > 0 && fuls.every((f) => String(f.status ?? "").toLowerCase() === "cancelled")) {
+    return "despacho_desmarcado";
+  }
+  return null;
+}
+
+/**
+ * 01-12 (administración): la cola guarda productos y total del momento en que se encoló. Si después se editó el
+ * pedido (#1327 y #1332: se quitó la línea de Parches, de 207.000 a 158.000), al enviar manda lo ACTUAL del pedido
+ * guardado (shopify_pedidos.total ya sigue current_total_price; los productos salen de las cantidades actuales).
+ * Sin pedido, o sin dato actual, queda lo que se guardó.
+ */
+export function variablesActuales(def: DefPlantilla, variables: unknown, pedido: Pedido | null): unknown {
+  if (!pedido) return variables;
+  const total = typeof pedido.total === "number" && Number.isFinite(pedido.total) ? pedido.total : null;
+  const productos = str(datosDesdePedido(pedido).productos) ?? null;
+  const iTotal = def.vars.indexOf("total");
+  const iProd = def.vars.indexOf("productos");
+  if (Array.isArray(variables)) {
+    return variables.map((x, k) => (k === iTotal && total != null ? formatearGs(total) : k === iProd && productos ? productos : x));
+  }
+  if (!variables || typeof variables !== "object") return variables;
+  const v = { ...obj(variables) };
+  if (iTotal >= 0 && total != null) {
+    v.total = formatearGs(total);
+    v.total_texto = formatearGs(total);
+  }
+  if (iProd >= 0 && productos) v.productos = productos;
+  return v;
+}
+
 export function decidir(e: Envio, ctx: Contexto, cfg: Config, ahora: Date, horario: Horario): Decision {
   const tipo = tipoEnvio(e);
   const estadoPedido = ctx.pedido?.estado_confirmacion ?? null;
@@ -624,6 +670,11 @@ export function decidir(e: Envio, ctx: Contexto, cfg: Config, ahora: Date, horar
   if (AVISOS_PREVIOS_ENTREGA.has(nombre) && envioTerminal(ctx.pedido?.estado_envio)) {
     return { accion: "cancelar", motivo: `envio_${ctx.pedido?.estado_envio}` };
   }
+  // 01-12: esperando stock o desmarcado en Shopify → no se avisa que salió ni que llega.
+  if (AVISOS_PREVIOS_ENTREGA.has(nombre)) {
+    const freno = frenoAvisoDespacho(ctx.pedido);
+    if (freno) return { accion: "cancelar", motivo: freno };
+  }
   // 13-10: entrega programada → ningún "hoy / mañana te llega" en un día que no es el programado.
   let variables = e.variables;
   const guardia = guardiaEntregaProgramada(nombre, e.variables, ctx.pedido, ahora);
@@ -670,6 +721,8 @@ export function decidir(e: Envio, ctx: Contexto, cfg: Config, ahora: Date, horar
     };
   }
 
+  // 01-12: total y productos del pedido de HOY, no los del momento en que se encoló el aviso.
+  if (e.shopify_order_id != null) variables = variablesActuales(def, variables, ctx.pedido);
   const p = armarParametros(def, variables, ctx.pedido, ctx.cliente);
   if (!p.ok) return { accion: "fallar", motivo: `falta_variable:${p.falta}` };
 

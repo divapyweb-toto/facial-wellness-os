@@ -139,7 +139,7 @@ Deno.test("usa las variables tal como las guarda shopify-webhook (total_texto ma
   };
   const d = decidir(
     envio({ variables: vars, shopify_order_id: 1002, clave_unica: "conf:1002" }),
-    ctx(),
+    ctx({ pedido: null }), // 01-12: sin pedido guardado queda lo encolado (con pedido manda lo actual)
     cfg(),
     AHORA,
     horario,
@@ -154,7 +154,7 @@ Deno.test("usa las variables tal como las guarda shopify-webhook (total_texto ma
 Deno.test("acepta el nombre sin prefijo y variables posicionales", () => {
   const d = decidir(
     envio({ plantilla: "recordatorio_confirmacion", variables: ["Ana", "1 Parches\nbucales"] }),
-    ctx(),
+    ctx({ pedido: null }),
     cfg(),
     AHORA,
     horario,
@@ -673,4 +673,45 @@ Deno.test("20-10 texto libre programado: con ventana abierta sale como texto; ve
   const cerrada = new Date(AHORA.getTime() - 30 * 3_600_000);
   assertEquals(decidir(e, ctx({ ultimaEntrada: cerrada }, "confirmado"), cfg(), AHORA, horario).accion, "cancelar");
   assertEquals(decidir(e, ctx({ ultimaEntrada: abierta }, "cancelado_cliente"), cfg(), AHORA, horario).accion, "cancelar");
+});
+
+// ─── 01-12: avisos en cola con datos del pedido de hoy, y freno si está esperando stock o se desmarcó ───
+const pedidoEditado = (x: Record<string, unknown> = {}, tags: string[] = []) => ({
+  shopify_order_id: 1001, nombre: "#1001", estado_confirmacion: "confirmado", tags, total: 158000,
+  raw: {
+    ...RAW_REST, fulfillment_status: "fulfilled", fulfillments: [{ status: "cancelled" }, { status: "success" }],
+    total_price: "207000.00", current_total_price: "158000.00",
+    line_items: [{ title: "Raspador", quantity: 2, current_quantity: 2 }, { title: "Parches", quantity: 1, current_quantity: 0 }],
+    ...x,
+  },
+});
+const textos = (d: ReturnType<typeof decidir>) =>
+  d.accion === "plantilla" ? (d.componentes[0] as { parameters: { text: string }[] }).parameters.map((p) => p.text) : d;
+const despachadoViejo = { nombre: "Ana", productos: "2 Raspador, 1 Parches", courier: "Lucero", plazo: "1 a 3 días hábiles", total: "207.000" };
+
+Deno.test("01-12: aviso encolado antes de editar el pedido sale con el total y los productos de HOY (#1327/#1332)", () => {
+  const d = decidir(envio({ plantilla: "voltra_pedido_despachado", variables: despachadoViejo, categoria: "utilidad" }),
+    ctx({ pedido: pedidoEditado() }, "confirmado"), cfg(), AHORA, horario);
+  assertEquals(textos(d), ["Ana", "2 Raspador", "Lucero", "1 a 3 días hábiles", "158.000"]);
+});
+Deno.test("01-12: variables posicionales (importar-courier) también se actualizan", () => {
+  const d = decidir(envio({ plantilla: "voltra_pedido_despachado", variables: ["Ana", "2 Raspador, 1 Parches", "Lucero", "2 días", "207.000"], categoria: "utilidad" }),
+    ctx({ pedido: pedidoEditado() }, "confirmado"), cfg(), AHORA, horario);
+  assertEquals(textos(d), ["Ana", "2 Raspador", "Lucero", "2 días", "158.000"]);
+});
+Deno.test("01-12: desmarcado en Shopify (todos los fulfillments cancelados) → no se avisa que salió ni que llega", () => {
+  const p = pedidoEditado({ fulfillment_status: null, fulfillments: [{ status: "cancelled" }] });
+  for (const plantilla of ["voltra_pedido_despachado", "voltra_entrega_manana", "voltra_entrega_proxima", "voltra_entrega_hoy"]) {
+    const d = decidir(envio({ plantilla, variables: { ...despachadoViejo, dia_entrega: "mañana", fecha_entrega: "2099-01-01" }, categoria: "utilidad" }),
+      ctx({ pedido: p }, "confirmado"), cfg(), AHORA, horario);
+    assertEquals(d, { accion: "cancelar", motivo: "despacho_desmarcado" }, plantilla);
+  }
+});
+Deno.test("01-12: EN_ESPERA_STOCK frena los avisos de despacho y entrega; sin marcar nunca (importar-courier) no se frena", () => {
+  const espera = decidir(envio({ plantilla: "voltra_pedido_despachado", variables: despachadoViejo, categoria: "utilidad" }),
+    ctx({ pedido: pedidoEditado({}, ["CONFIRMADO", "en_espera_stock"]) }, "confirmado"), cfg(), AHORA, horario);
+  assertEquals(espera, { accion: "cancelar", motivo: "en_espera_stock" });
+  const nunca = decidir(envio({ plantilla: "voltra_pedido_despachado", variables: despachadoViejo, categoria: "utilidad" }),
+    ctx({ pedido: pedidoEditado({ fulfillment_status: null, fulfillments: [] }) }, "confirmado"), cfg(), AHORA, horario);
+  assertEquals(nunca.accion, "plantilla");
 });
