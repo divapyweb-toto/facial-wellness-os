@@ -44,6 +44,7 @@ export const TIPOS_AVISO: Record<string, TipoAviso> = {
   proveedor_tope_ia: { titulo: "Proveedores: tope de IA del mes alcanzado", ruta: "inmediato", inventario: "nuevo 21-11 (1 por día)" },
   // 16-11: pagado por adelantado con guía a cobrar (pedidos-trabados/pagados_con_cobro.ts): en camino o posible doble cobro.
   pagado_con_cobro: { titulo: "Pagado con guía a cobrar: texto para el courier", ruta: "inmediato", inventario: "nuevo 16-11 (uno por pedido y caso)" },
+  monto_guia: { titulo: "Guía con monto distinto del pedido: texto para el courier", ruta: "inmediato", inventario: "nuevo 02-12 (uno por guía y monto; si sale por WhatsApp al courier no llega)" },
   // 05-11: pedido confirmado que a las 48 h no sale por un motivo que el cliente no puede resolver (seguimiento-chat/pedidos_48h.ts).
   pedido_48h: { titulo: "Pedido confirmado hace +48 h que no sale", ruta: "inmediato", inventario: "nuevo 05-11 (uno por pedido)" },
 

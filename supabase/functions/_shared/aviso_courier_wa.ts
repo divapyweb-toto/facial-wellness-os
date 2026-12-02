@@ -13,7 +13,8 @@ export type CourierWa = "lucero" | "pap";
 /** 26-11 (Enrique: "a lucero del este no escribirle demasiado por privado solo para lo sumamente esencial"): qué tipo de
  *  aviso es. WhatsApp API (config_wa.transportadoras.solo_esencial) deja pasar a Lucero solo los esenciales; el resto
  *  devuelve ok=false ("no_esencial") y sale el Telegram de siempre. Sin tipo = como antes. */
-export type TipoAvisoCourier = "cancelacion" | "direccion" | "pagado_sin_cobro" | "reclamo_vencido" | "otro";
+/** 02-12 (Enrique, "Sí, las 3" en WhatsApp API): "monto_corregido" = la guía figura a cobrar un monto distinto del pedido. */
+export type TipoAvisoCourier = "cancelacion" | "direccion" | "pagado_sin_cobro" | "reclamo_vencido" | "monto_corregido" | "otro";
 export type EnviarACourier = (a: { courier: CourierWa; ref: string; texto: string; clave: string; plazoLecturaH?: number; tipo?: TipoAvisoCourier }) =>
   Promise<{ ok: boolean; wamid?: string; error?: string }>;
 
