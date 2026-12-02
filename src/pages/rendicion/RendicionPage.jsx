@@ -7,7 +7,7 @@ import { sanearEntrega } from '../../lib/estadosPaP'
 import { fetchAll } from '../../lib/fetchAll'
 import { useToast } from '../../lib/toast'
 import { parsearFilasRendicion, conciliarRendicion, combinarArchivosRendicion, esArchivoRendicion } from '../../lib/conciliacionRendicion'
-import { esRendicionLucero, parsearRendicionLucero, rendicionLuceroAEntregas, resumenRendicionLucero, categoriaLucero, FUENTES, conFuente, lotesUniformes, idEventoRendicion } from '../../lib/rendicionLucero'
+import { esRendicionLucero, parsearRendicionLucero, rendicionLuceroAEntregas, resumenRendicionLucero, categoriaLucero, FUENTES, conFuente, lotesUniformes, idEventoRendicion, conservarFechaEntrega } from '../../lib/rendicionLucero'
 import { soloColumnasEntregas } from '../../lib/estadosPaP'
 import { Truck, Clock, AlertTriangle, TrendingUp, CheckCircle, Wallet, CalendarClock, Upload, FileCheck } from 'lucide-react'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell } from 'recharts'
@@ -323,9 +323,14 @@ export default function RendicionPage() {
         try {
           const claves = registrosCrudos.map(r => r.nro_guia_pap)
           const { data: previos } = await supabase.from('entregas')
-            .select('nro_guia_pap, fecha_ingreso').in('nro_guia_pap', claves)
-          const fechaIngresoPorGuia = {}
-          ;(previos || []).forEach(p => { if (p.fecha_ingreso) fechaIngresoPorGuia[p.nro_guia_pap] = p.fecha_ingreso })
+            .select('nro_guia_pap, fecha_ingreso, fecha_entrega').in('nro_guia_pap', claves)
+          const fechaIngresoPorGuia = {}, fechaEntregaPorGuia = {}
+          ;(previos || []).forEach(p => {
+            if (p.fecha_ingreso) fechaIngresoPorGuia[p.nro_guia_pap] = p.fecha_ingreso
+            if (p.fecha_entrega) fechaEntregaPorGuia[p.nro_guia_pap] = p.fecha_entrega
+          })
+          // 02-12: no pisar la fecha de entrega que ya estaba (la rendición trae la fecha del lote, no la de la entrega).
+          registrosCrudos = conservarFechaEntrega(registrosCrudos, fechaEntregaPorGuia)
           registrosCrudos = registrosCrudos.map(r => {
             const fIng = fechaIngresoPorGuia[r.nro_guia_pap]
             if (!fIng || !r.fecha_rendido) return r

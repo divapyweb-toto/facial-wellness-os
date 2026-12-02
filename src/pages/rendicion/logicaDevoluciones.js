@@ -7,7 +7,8 @@ export function separarDevoluciones(filas) {
   const lista = Array.isArray(filas) ? filas : []
   const porFecha = (a, b) => String(a.fecha_entrega ?? '').localeCompare(String(b.fecha_entrega ?? '')) || String(a.ref).localeCompare(String(b.ref))
   const pendientes = lista.filter(f => !f.devuelta && Number(f.monto_devolver) > 0).sort(porFecha)
-  const devueltas = lista.filter(f => f.devuelta)
+  // 02-12: los "devueltos de más" van en su propia sección (devueltosDeMas), no en "Ya devueltas".
+  const devueltas = lista.filter(f => f.devuelta && f.accion !== 'devuelto_de_mas')
     .sort((a, b) => String(b.devuelto_en ?? '').localeCompare(String(a.devuelto_en ?? '')))
   return { pendientes, devueltas }
 }
@@ -62,4 +63,11 @@ export function filaNoDobleCobro(f, nota, ahora = new Date(), quien = null) {
     nota: t || 'No fue doble cobro',
     actualizado_en: ahora.toISOString(), actualizado_por: quien || null,
   }
+}
+
+// 02-12: se devolvió y después la rendición del courier mostró cobrado 0 → plata devuelta de más (recuperar o dar por resuelta).
+export const devueltosDeMas = (filas) => (Array.isArray(filas) ? filas : []).filter(f => f.accion === 'devuelto_de_mas')
+export const cambioDeMasResuelto = (nota, ahora = new Date(), quien = null) => {
+  const t = String(nota ?? '').trim()
+  return { de_mas_resuelto: true, ...(t ? { nota: t } : {}), actualizado_en: ahora.toISOString(), actualizado_por: quien || null }
 }

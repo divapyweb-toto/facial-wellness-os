@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useToast } from '../../lib/toast'
 import { AlertTriangle, CheckCircle } from 'lucide-react'
-import { separarDevoluciones, totalDevolver, filaMarcarDevuelta, cambioDeshacer, esFaltaVista, nombreCourier, accionDe, textoAccion, totalADevolverConfirmado, aVerificar, filaNoDobleCobro } from './logicaDevoluciones.js'
+import { separarDevoluciones, totalDevolver, filaMarcarDevuelta, cambioDeshacer, esFaltaVista, nombreCourier, accionDe, textoAccion, totalADevolverConfirmado, aVerificar, filaNoDobleCobro, devueltosDeMas, cambioDeMasResuelto } from './logicaDevoluciones.js'
 
 const formatGs = (n) => Math.round(n || 0).toLocaleString('es-PY') + ' Gs.'
 const fechaCorta = (d) => {
@@ -75,6 +75,19 @@ export default function DevolucionesDobleCobro({ className = '' }) {
     } finally { setGuardando(null) }
   }
 
+  // 02-12: "devuelto de más" ya resuelto (se recuperó la plata o se decidió no reclamar).
+  const deMasResuelto = async (f) => {
+    setGuardando(f.ref)
+    try {
+      const { error } = await supabase.from('devoluciones_cliente').update(cambioDeMasResuelto('', new Date(), await quien())).eq('ref', f.ref)
+      if (error) throw error
+      toast(`${f.pedido}: devuelto de más marcado como resuelto`, 'success')
+      await cargar()
+    } catch (e) {
+      toast('No se pudo marcar: ' + (e?.message || e), 'error')
+    } finally { setGuardando(null) }
+  }
+
   const deshacer = async (f) => {
     setGuardando(f.ref)
     try {
@@ -97,7 +110,8 @@ export default function DevolucionesDobleCobro({ className = '' }) {
   }
 
   const { pendientes, devueltas } = separarDevoluciones(filas)
-  if (!pendientes.length && !devueltas.length) return null
+  const deMas = devueltosDeMas(filas)
+  if (!pendientes.length && !devueltas.length && !deMas.length) return null
   const total = totalADevolverConfirmado(pendientes)
   const verificar = aVerificar(pendientes)
 
@@ -159,6 +173,33 @@ export default function DevolucionesDobleCobro({ className = '' }) {
                     ) : (
                       <button style={boton} onClick={() => { setEditando(f.ref); setNota('') }}>Marcar…</button>
                     )}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {deMas.length > 0 && (
+        <div style={{ marginTop: 12, padding: 10, borderRadius: 8, border: '1px solid var(--red)' }}>
+          <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--red)', marginBottom: 4 }}>
+            Devuelto de más · {deMas.length} · {formatGs(totalDevolver(deMas))}
+          </div>
+          <p style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 8, lineHeight: 1.5 }}>
+            Se devolvió la transferencia y después la rendición del courier mostró que no cobró nada: el cliente no había pagado dos veces.
+            Decidí si se le pide la plata y, cuando esté resuelto, marcalo.
+          </p>
+          <table style={{ width: '100%', borderCollapse: 'collapse' }}>
+            <tbody>
+              {deMas.map(f => (
+                <tr key={f.ref} style={{ borderBottom: '1px solid var(--border)' }}>
+                  <td style={{ ...td, fontWeight: 700 }}>{f.pedido}</td>
+                  <td style={td}>{nombreCourier(f.courier)}</td>
+                  <td style={{ ...td, textAlign: 'right', fontWeight: 700, color: 'var(--red)' }}>{formatGs(f.monto_devolver)}</td>
+                  <td style={td}>devuelta el {fechaHora(f.devuelto_en)} · rendición {fechaCorta(f.fecha_rendido)}: cobró 0</td>
+                  <td style={{ ...td, textAlign: 'right' }}>
+                    <button style={boton} disabled={guardando === f.ref} onClick={() => deMasResuelto(f)}>{guardando === f.ref ? 'Guardando…' : 'Resuelto'}</button>
                   </td>
                 </tr>
               ))}

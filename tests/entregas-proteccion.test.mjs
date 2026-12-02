@@ -117,3 +117,15 @@ const previoRendicion = {
 }
 
 console.log('✓ entregas-proteccion: todo OK')
+
+// 02-12: la rendición no pisa una fecha de entrega ya guardada; devuelto sin fecha de entrega. Datos inventados.
+{
+  const { conservarFechaEntrega } = await import('../src/lib/rendicionLucero.js')
+  const regs = [{ nro_guia_pap: 'L-VT-9301', fecha_entrega: '2026-11-27', dias_entrega: 3, cobrado: 0 }, { nro_guia_pap: 'L-VT-9302', fecha_entrega: '2026-11-27' }]
+  const out = conservarFechaEntrega(regs, { 'L-VT-9301': '2026-11-19' })
+  assert.equal('fecha_entrega' in out[0], false)
+  assert.equal('dias_entrega' in out[0], false)
+  assert.equal(out[0].cobrado, 0)
+  assert.equal(out[1].fecha_entrega, '2026-11-27')
+  console.log('ok - 02-12: la rendición conserva la fecha de entrega guardada')
+}

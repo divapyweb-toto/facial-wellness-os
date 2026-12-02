@@ -250,7 +250,9 @@ export function rendicionLuceroAEntregas(parsed) {
       // ID interno de Lucero, guardado solo para referencia/auditoría — NO se
       // usa como clave de cruce (eso lo hace guiaLucero con la referencia).
       guia_transportadora: it.envioId || null,
-      fecha_entrega: fecha,       // mejor proxy disponible: Lucero no manda fecha de entrega separada
+      // Mejor proxy disponible (Lucero no manda fecha de entrega separada), solo para entregados. 02-12: si la fila ya tenía
+      // fecha de entrega, conservarFechaEntrega la saca del upsert y no se pisa (VT-1256 pasó del 19-11 al 27-11).
+      fecha_entrega: cat === 'entregado' ? fecha : null,
       rendido: true,              // ver nota arriba: el archivo mismo es el evento de cobro
       fecha_rendido: fecha,
       ciudad: it.ciudad,
@@ -413,4 +415,17 @@ export async function idEventoRendicion(cuerpo) {
   const bytes = new TextEncoder().encode(JSON.stringify(cuerpo))
   const hash = await globalThis.crypto.subtle.digest('SHA-256', bytes)
   return 'rendicion_lucero:' + Array.from(new Uint8Array(hash)).map(b => b.toString(16).padStart(2, '0')).join('')
+}
+
+// 02-12 (administración): la rendición pisaba entregas.fecha_entrega con la fecha de la rendición (las 13 guías del lote
+// del 27-11). Si la fila ya tenía fecha de entrega, se omite la clave: el upsert conserva la guardada.
+export function conservarFechaEntrega(registros, fechaPorGuia) {
+  const f = fechaPorGuia || {}
+  return (registros || []).map(r => {
+    if (!r || !f[r.nro_guia_pap]) return r
+    const o = { ...r }
+    delete o.fecha_entrega
+    delete o.dias_entrega
+    return o
+  })
 }

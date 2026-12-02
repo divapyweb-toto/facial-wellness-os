@@ -5,7 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   separarDevoluciones, totalDevolver, filaMarcarDevuelta, cambioDeshacer, esFaltaVista, nombreCourier,
-  accionDe, textoAccion, totalADevolverConfirmado, aVerificar, filaNoDobleCobro,
+  accionDe, textoAccion, totalADevolverConfirmado, aVerificar, filaNoDobleCobro, devueltosDeMas, cambioDeMasResuelto,
 } from '../src/pages/rendicion/logicaDevoluciones.js'
 
 let n = 0, fallas = 0
@@ -102,4 +102,18 @@ if (fallas) process.exit(1)
   const n = filaNoDobleCobro({ ref: 'VT-9102' }, '', new Date('2026-12-02T12:00:00Z'), 'x@y')
   assert.deepEqual(n, { ref: 'VT-9102', monto: 0, no_doble_cobro: true, devuelto_en: null, nota: 'No fue doble cobro', actualizado_en: '2026-12-02T12:00:00.000Z', actualizado_por: 'x@y' })
   console.log('ok - 02-12: devolver solo lo rendido; marca "no fue doble cobro"')
+}
+
+// 02-12: "devuelto de más" en su sección, fuera de "Ya devueltas" y de pendientes. Datos inventados.
+{
+  const filas = [
+    { ref: 'VT-9201', monto_devolver: 158000, devuelta: true, accion: 'devuelto_de_mas', devuelto_en: '2026-11-23T10:00:00Z' },
+    { ref: 'VT-9202', monto_devolver: 112000, devuelta: true, accion: 'devolver', devuelto_en: '2026-11-20T10:00:00Z' },
+  ]
+  const { pendientes, devueltas } = separarDevoluciones(filas)
+  assert.deepEqual([pendientes.length, devueltas.map(f => f.ref)], [0, ['VT-9202']])
+  assert.deepEqual(devueltosDeMas(filas).map(f => f.ref), ['VT-9201'])
+  const c = cambioDeMasResuelto('', new Date('2026-12-02T12:00:00Z'), null)
+  assert.deepEqual(c, { de_mas_resuelto: true, actualizado_en: '2026-12-02T12:00:00.000Z', actualizado_por: null })
+  console.log('ok - 02-12: devuelto de más aparte, con "Resuelto"')
 }
