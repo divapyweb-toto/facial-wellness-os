@@ -41,3 +41,25 @@ export function esFaltaVista(error) {
 }
 
 export const nombreCourier = (c) => (c === 'pap' ? 'PaP' : c === 'lucero' ? 'Lucero' : c || '—')
+
+// 02-12: qué hacer con cada pendiente (columna `accion` de la vista). Sin la columna (migración vieja) = devolver.
+export const accionDe = (f) => f?.accion || 'devolver'
+export const textoAccion = (f) => ({
+  devolver: 'Devolver (el courier rindió la plata)',
+  pedir_cobrado_0: 'Pedir al courier la guía en ₲0 (transfirió al recibir)',
+  verificar: 'Verificar con el courier antes de devolver (sin rendir)',
+}[accionDe(f)] || 'Devolver')
+
+/** Solo lo que hay que devolver de verdad (accion 'devolver'); lo demás es a verificar. */
+export const totalADevolverConfirmado = (filas) => totalDevolver((Array.isArray(filas) ? filas : []).filter(f => accionDe(f) === 'devolver'))
+export const aVerificar = (filas) => (Array.isArray(filas) ? filas : []).filter(f => accionDe(f) !== 'devolver')
+
+/** Fila para el upsert en devoluciones_cliente al marcar "no fue doble cobro" (sale de la lista y no vuelve a avisar). */
+export function filaNoDobleCobro(f, nota, ahora = new Date(), quien = null) {
+  const t = String(nota ?? '').trim()
+  return {
+    ref: f.ref, monto: 0, no_doble_cobro: true, devuelto_en: null,
+    nota: t || 'No fue doble cobro',
+    actualizado_en: ahora.toISOString(), actualizado_por: quien || null,
+  }
+}

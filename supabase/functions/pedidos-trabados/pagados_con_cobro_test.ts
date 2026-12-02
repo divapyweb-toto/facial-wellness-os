@@ -1,7 +1,7 @@
 // 16-11 (paquete a): pagados por adelantado con guía a cobrar. Datos inventados (N.º 9xxx, guías falsas).
 import { assert, assertEquals, assertStringIncludes } from "@std/assert";
 import {
-  armarFilas, CANDADO_BASE_PAGADO_COBRO, casoPagadoCobro, claveCandadoPagadoCobro, configPagadoCobro, type DepsPagadoCobro,
+  accionCobrado, armarFilas, CANDADO_BASE_PAGADO_COBRO, casoPagadoCobro, claveCandadoPagadoCobro, configPagadoCobro, type DepsPagadoCobro,
   type FilaPagadoCobro, procesarPagadosConCobro, senalPago, textoCobrado, textoEnCamino, textoResumenInicial,
 } from "./pagados_con_cobro.ts";
 
@@ -42,8 +42,8 @@ Deno.test("señal de pago: mismo criterio que Despacho ('paid' suelto NO cuenta)
 
 Deno.test("caso: en camino con monto → en_camino; entregado con monto → cobrado; ₲0, devuelto o sin señal → nada", () => {
   assertEquals(casoPagadoCobro(F()), "en_camino");
-  assertEquals(casoPagadoCobro(F({ categoria: "entregado", cobrado: 158000 })), "cobrado");
-  assertEquals(casoPagadoCobro(F({ categoria: "entregado", importe: 158000, cobrado: 0 })), "cobrado"); // guía con monto
+  assertEquals(casoPagadoCobro(F({ categoria: "entregado", rendido: true, cobrado: 158000 })), "cobrado");
+  assertEquals(casoPagadoCobro(F({ categoria: "entregado", rendido: true, importe: 158000, cobrado: 0 })), "cobrado"); // guía con monto
   assertEquals(casoPagadoCobro(F({ importe: 0, cobrado: 0 })), null); // pagó antes de la planilla: salió con ₲0
   assertEquals(casoPagadoCobro(F({ categoria: "devuelto" })), null);
   assertEquals(casoPagadoCobro(F({ categoria: "no_despachado" })), null);
@@ -55,12 +55,12 @@ Deno.test("caso: en camino con monto → en_camino; entregado con monto → cobr
 
 Deno.test("armarFilas: cruza entregas → venta (venta_id o n_referencia) → pedido de Shopify; solo Voltra desde la fecha", () => {
   const entregas = [
-    { nro_guia_pap: "L-VT-9001", guia_transportadora: "77001", transportadora: "lucero", categoria: "entregado", importe: 158000, cobrado: 158000, fecha_entrega: "2026-11-05", ciudad: "Luque", n_referencia: "VT-9001", venta_id: "v1", created_at: "2026-11-04T18:00:00Z", tienda: "voltra" },
+    { nro_guia_pap: "L-VT-9001", guia_transportadora: "77001", transportadora: "lucero", categoria: "entregado", rendido: true, importe: 158000, cobrado: 158000, fecha_entrega: "2026-11-05", ciudad: "Luque", n_referencia: "VT-9001", venta_id: "v1", created_at: "2026-11-04T18:00:00Z", tienda: "voltra" },
     { nro_guia_pap: "99887766", guia_transportadora: null, transportadora: "pap", categoria: "en_proceso", importe: 112000, cobrado: 0, fecha_entrega: null, ciudad: "Itá", n_referencia: null, venta_id: "v2", created_at: "2026-11-15T18:00:00Z", tienda: "voltra" },
-    { nro_guia_pap: "L-VT-9003", guia_transportadora: null, transportadora: "lucero", categoria: "entregado", importe: 99000, cobrado: 99000, fecha_entrega: "2026-11-10", ciudad: "CDE", n_referencia: "VT-9003", venta_id: null, created_at: "2026-11-09T18:00:00Z", tienda: "voltra" },
-    { nro_guia_pap: "L-VT-9004", guia_transportadora: "77004", transportadora: "lucero", categoria: "entregado", importe: 99000, cobrado: 99000, fecha_entrega: "2026-09-10", ciudad: "CDE", n_referencia: "VT-9004", venta_id: null, created_at: "2026-09-09T18:00:00Z", tienda: "voltra" },
-    { nro_guia_pap: "L-VT-9005", guia_transportadora: "77005", transportadora: "lucero", categoria: "entregado", importe: 99000, cobrado: 99000, fecha_entrega: "2026-11-10", ciudad: "CDE", n_referencia: "VT-9005", venta_id: null, created_at: "2026-11-09T18:00:00Z", tienda: "fw" },
-    { nro_guia_pap: "L-VT-9006", guia_transportadora: "77006", transportadora: "lucero", categoria: "entregado", importe: 99000, cobrado: 99000, fecha_entrega: "2026-11-10", ciudad: "CDE", n_referencia: "VT-9006", venta_id: "v6", created_at: "2026-11-09T18:00:00Z", tienda: "voltra" },
+    { nro_guia_pap: "L-VT-9003", guia_transportadora: null, transportadora: "lucero", categoria: "entregado", rendido: true, importe: 99000, cobrado: 99000, fecha_entrega: "2026-11-10", ciudad: "CDE", n_referencia: "VT-9003", venta_id: null, created_at: "2026-11-09T18:00:00Z", tienda: "voltra" },
+    { nro_guia_pap: "L-VT-9004", guia_transportadora: "77004", transportadora: "lucero", categoria: "entregado", rendido: true, importe: 99000, cobrado: 99000, fecha_entrega: "2026-09-10", ciudad: "CDE", n_referencia: "VT-9004", venta_id: null, created_at: "2026-09-09T18:00:00Z", tienda: "voltra" },
+    { nro_guia_pap: "L-VT-9005", guia_transportadora: "77005", transportadora: "lucero", categoria: "entregado", rendido: true, importe: 99000, cobrado: 99000, fecha_entrega: "2026-11-10", ciudad: "CDE", n_referencia: "VT-9005", venta_id: null, created_at: "2026-11-09T18:00:00Z", tienda: "fw" },
+    { nro_guia_pap: "L-VT-9006", guia_transportadora: "77006", transportadora: "lucero", categoria: "entregado", rendido: true, importe: 99000, cobrado: 99000, fecha_entrega: "2026-11-10", ciudad: "CDE", n_referencia: "VT-9006", venta_id: "v6", created_at: "2026-11-09T18:00:00Z", tienda: "voltra" },
   ];
   const ventas = [
     { id: "v1", n_referencia: "VT-9001", pago_anticipado: false, deleted_at: null },
@@ -82,7 +82,7 @@ Deno.test("textos: guía, courier, monto y texto listo para reenviar; sin datos 
   assertStringIncludes(t, "pedile a Lucero que la guía 77001 pase a ₲0");
   assertStringIncludes(t, "Reenviale esto a Lucero");
   assertStringIncludes(t, "ya está pagado por transferencia: entregar SIN COBRAR (Gs 0)");
-  const c = textoCobrado(F({ categoria: "entregado", cobrado: 188000, fechaEntrega: "2026-11-06", courier: "pap", guia: "99887766" }));
+  const c = textoCobrado(F({ categoria: "entregado", rendido: true, cobrado: 188000, fechaEntrega: "2026-11-06", courier: "pap", guia: "99887766" }));
   // 21-11: "Doble cobro: devolver ₲X al cliente" y dónde queda anotado.
   assertStringIncludes(c, "<b>Doble cobro</b> #9001: devolver ₲188.000 al cliente");
   assertStringIncludes(c, "Punto a Punto (guía 99887766) igual cobró ₲188.000 al entregar el 06/11/2026");
@@ -91,7 +91,7 @@ Deno.test("textos: guía, courier, monto y texto listo para reenviar; sin datos 
   const p = textoEnCamino(F({ senal: "parcial", saldo: 52000, importe: 112000 }));
   assertStringIncludes(p, "pago parcial");
   assertStringIncludes(p, "₲52.000");
-  const r = textoResumenInicial([F({ categoria: "entregado", cobrado: 112000, fechaEntrega: "2026-10-19", ref: "VT-9010" }), F({ categoria: "entregado", cobrado: 153000, fechaEntrega: "2026-10-20", ref: "VT-9011" })]);
+  const r = textoResumenInicial([F({ categoria: "entregado", rendido: true, cobrado: 112000, fechaEntrega: "2026-10-19", ref: "VT-9010" }), F({ categoria: "entregado", rendido: true, cobrado: 153000, fechaEntrega: "2026-10-20", ref: "VT-9011" })]);
   assertStringIncludes(r, "2 pedidos");
   assertStringIncludes(r, "₲265.000");
   assertStringIncludes(r, "#9010");
@@ -108,9 +108,9 @@ Deno.test("config: sin fila = prendido desde 07-10 con resumen de +14 días; 'ap
 
 Deno.test("primera corrida: entregados de +14 días van en UN resumen; los recientes, uno por pedido; después, nada repetido", async () => {
   const filas = [
-    F({ ref: "VT-9010", categoria: "entregado", cobrado: 112000, fechaEntrega: "2026-10-19" }),
-    F({ ref: "VT-9011", categoria: "entregado", cobrado: 153000, fechaEntrega: "2026-10-20" }),
-    F({ ref: "VT-9012", categoria: "entregado", cobrado: 158000, fechaEntrega: "2026-11-05" }), // 11 días: individual
+    F({ ref: "VT-9010", categoria: "entregado", rendido: true, cobrado: 112000, fechaEntrega: "2026-10-19" }),
+    F({ ref: "VT-9011", categoria: "entregado", rendido: true, cobrado: 153000, fechaEntrega: "2026-10-20" }),
+    F({ ref: "VT-9012", categoria: "entregado", rendido: true, cobrado: 158000, fechaEntrega: "2026-11-05" }), // 11 días: individual
     F({ ref: "VT-9013" }), // en camino: individual
     F({ ref: "VT-9014", importe: 0 }), // pagó antes: nada
   ];
@@ -130,14 +130,14 @@ Deno.test("primera corrida: entregados de +14 días van en UN resumen; los recie
   assertEquals(telegram.length, 3);
   assert(h2.every((x) => x.resultado === "ya_avisado"), JSON.stringify(h2));
   // el que estaba en camino se entrega y figura cobrado: segundo caso, un aviso más
-  await procesarPagadosConCobro([F({ ref: "VT-9013", categoria: "entregado", cobrado: 158000, fechaEntrega: "2026-11-16" })], AHORA, CFG, d);
+  await procesarPagadosConCobro([F({ ref: "VT-9013", categoria: "entregado", rendido: true, cobrado: 158000, fechaEntrega: "2026-11-16" })], AHORA, CFG, d);
   assertEquals(telegram.length, 4);
   assertStringIncludes(telegram[3].t, "Doble cobro");
 });
 
 Deno.test("después de la primera corrida, un entregado viejo nuevo sale solo (no en resumen)", async () => {
   const { d, telegram } = deps({ base: true });
-  await procesarPagadosConCobro([F({ ref: "VT-9020", categoria: "entregado", cobrado: 99000, fechaEntrega: "2026-10-01" })], AHORA, CFG, d);
+  await procesarPagadosConCobro([F({ ref: "VT-9020", categoria: "entregado", rendido: true, cobrado: 99000, fechaEntrega: "2026-10-01" })], AHORA, CFG, d);
   assertEquals(telegram.length, 1);
   assertStringIncludes(telegram[0].t, "#9020: devolver ₲99.000 al cliente");
 });
@@ -151,7 +151,7 @@ Deno.test("en camino ya avisado al verificar el pago (pago_courier_no_cobrar): n
 });
 
 Deno.test("apagado: no hace nada; simular: no toca candados ni Telegram", async () => {
-  const filas = [F({ ref: "VT-9040" }), F({ ref: "VT-9041", categoria: "entregado", cobrado: 99000, fechaEntrega: "2026-10-01" })];
+  const filas = [F({ ref: "VT-9040" }), F({ ref: "VT-9041", categoria: "entregado", rendido: true, cobrado: 99000, fechaEntrega: "2026-10-01" })];
   const a = deps();
   assertEquals(await procesarPagadosConCobro(filas, AHORA, { ...CFG, activo: false }, a.d), []);
   assertEquals(a.telegram.length + a.candados.size, 0);
@@ -162,7 +162,7 @@ Deno.test("apagado: no hace nada; simular: no toca candados ni Telegram", async 
 });
 
 Deno.test("Telegram caído: el resumen no toma candados (se reintenta en 10 min); el individual suelta el suyo", async () => {
-  const filas = [F({ ref: "VT-9050", categoria: "entregado", cobrado: 99000, fechaEntrega: "2026-10-01" }), F({ ref: "VT-9051" })];
+  const filas = [F({ ref: "VT-9050", categoria: "entregado", rendido: true, cobrado: 99000, fechaEntrega: "2026-10-01" }), F({ ref: "VT-9051" })];
   const { d, candados, telegram } = deps({ falla: 6 });
   const h = await procesarPagadosConCobro(filas, AHORA, CFG, d);
   assertEquals(telegram.length, 0);
@@ -173,9 +173,9 @@ Deno.test("Telegram caído: el resumen no toma candados (se reintenta en 10 min)
 // 21-11 (caso #1248): cuánto se devuelve y el aviso repetido el día del reparto.
 Deno.test("monto a devolver: lo cobrado; con pago parcial, lo cobrado de más sobre el saldo", async () => {
   const { montoADevolver } = await import("./pagados_con_cobro.ts");
-  assertEquals(montoADevolver(F({ categoria: "entregado", cobrado: 158000 })), 158000);
-  assertEquals(montoADevolver(F({ categoria: "entregado", cobrado: 112000, senal: "parcial", saldo: 52000 })), 60000);
-  assertStringIncludes(textoCobrado(F({ categoria: "entregado", cobrado: 112000, senal: "parcial", saldo: 52000, fechaEntrega: "2026-11-12" })), "devolver ₲60.000 al cliente");
+  assertEquals(montoADevolver(F({ categoria: "entregado", rendido: true, cobrado: 158000 })), 158000);
+  assertEquals(montoADevolver(F({ categoria: "entregado", rendido: true, cobrado: 112000, senal: "parcial", saldo: 52000 })), 60000);
+  assertStringIncludes(textoCobrado(F({ categoria: "entregado", rendido: true, cobrado: 112000, senal: "parcial", saldo: 52000, fechaEntrega: "2026-11-12" })), "devolver ₲60.000 al cliente");
 });
 
 Deno.test("reparto: se repite el aviso UNA vez cuando la guía pasa a 'En camino' / 'Asignado a ruta'; no en la misma corrida del primero", async () => {
@@ -198,4 +198,42 @@ Deno.test("reparto: se repite el aviso UNA vez cuando la guía pasa a 'En camino
   await procesarPagadosConCobro([F({ ref: "VT-9002", estadoCourier: "Asignado a ruta", courier: "pap" })], AHORA, CFG, d);
   assertEquals(telegram.length, 3);
   assert(candados.has(claveCandadoPagadoCobro("en_reparto", "VT-9002")));
+});
+
+// ── 02-12: sin rendir, "cobrado" de la planilla del courier no prueba cobro (#1335, #1330) ──
+Deno.test("02-12: accion: rendido → devolver; pagó el día de la entrega o después → pedir ₲0; pagó antes → verificar", () => {
+  assertEquals(accionCobrado({ rendido: true, pagadoEn: "2026-12-01T13:36:00Z", fechaEntrega: "2026-12-01" }), "devolver");
+  assertEquals(accionCobrado({ rendido: false, pagadoEn: "2026-12-01T13:36:00Z", fechaEntrega: "2026-12-01" }), "pedir_cobrado_0");
+  assertEquals(accionCobrado({ rendido: null, pagadoEn: "2026-12-02T02:30:00Z", fechaEntrega: "2026-12-01" }), "pedir_cobrado_0"); // 23:30 del 01-12 en PY
+  assertEquals(accionCobrado({ rendido: false, pagadoEn: "2026-11-28T15:00:00Z", fechaEntrega: "2026-12-01" }), "verificar");
+  assertEquals(accionCobrado({ rendido: false, pagadoEn: null, fechaEntrega: "2026-12-01" }), "verificar");
+});
+Deno.test("02-12: textos sin rendir: 'pedir a Lucero la guía en ₲0' o 'posible doble cobro', nunca 'devolver'", () => {
+  const cero = textoCobrado(F({ categoria: "entregado", cobrado: 112000, fechaEntrega: "2026-12-01", pagadoEn: "2026-12-01T13:36:00Z" }));
+  assertStringIncludes(cero, "pase la guía a ₲0");
+  assert(!/devolver ₲/.test(cero));
+  const ver = textoCobrado(F({ categoria: "entregado", cobrado: 112000, fechaEntrega: "2026-12-01", pagadoEn: "2026-11-28T15:00:00Z" }));
+  assertStringIncludes(ver, "Posible doble cobro");
+  assert(!/devolver ₲/.test(ver));
+});
+Deno.test("02-12: marcado 'no fue doble cobro' no avisa; sin rendir avisa una vez y al rendirse sale el 'devolver'", async () => {
+  assertEquals(casoPagadoCobro(F({ categoria: "entregado", cobrado: 112000, descartado: true })), null);
+  const { d, telegram } = deps({ base: true });
+  const sinRendir = F({ ref: "VT-9050", categoria: "entregado", cobrado: 112000, fechaEntrega: "2026-11-30", pagadoEn: "2026-11-25T15:00:00Z" });
+  await procesarPagadosConCobro([sinRendir], AHORA, CFG, d);
+  await procesarPagadosConCobro([sinRendir], AHORA, CFG, d);
+  assertEquals(telegram.length, 1);
+  assertStringIncludes(telegram[0].t, "Posible doble cobro");
+  await procesarPagadosConCobro([{ ...sinRendir, rendido: true }], AHORA, CFG, d);
+  assertEquals(telegram.length, 2);
+  assertStringIncludes(telegram[1].t, "devolver ₲112.000");
+});
+Deno.test("02-12: armarFilas lleva rendido, pagado_en y la marca de descartado", () => {
+  const [f] = armarFilas(
+    [{ nro_guia_pap: "L-VT-9060", guia_transportadora: "1", transportadora: "lucero", categoria: "entregado", importe: 112000, cobrado: 112000, fecha_entrega: "2026-12-01", ciudad: "X", n_referencia: "VT-9060", venta_id: null, created_at: "2026-11-30T10:00:00Z", tienda: "voltra", rendido: false }],
+    [{ id: "v1", n_referencia: "VT-9060", pago_anticipado: false, deleted_at: null }],
+    [{ nombre: "#9060", tags: ["PAGO_VERIFICADO"], financiero: "pending", pagado_en: "2026-12-01T13:00:00Z" }],
+    "2026-11-01", new Set(["VT-9060"]),
+  );
+  assertEquals([f.rendido, f.pagadoEn, f.descartado], [false, "2026-12-01T13:00:00Z", true]);
 });

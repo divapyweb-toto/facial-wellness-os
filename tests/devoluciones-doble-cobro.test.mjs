@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import {
   separarDevoluciones, totalDevolver, filaMarcarDevuelta, cambioDeshacer, esFaltaVista, nombreCourier,
+  accionDe, textoAccion, totalADevolverConfirmado, aVerificar, filaNoDobleCobro,
 } from '../src/pages/rendicion/logicaDevoluciones.js'
 
 let n = 0, fallas = 0
@@ -85,3 +86,20 @@ caso('la tarjeta está en Rendición, arriba de los KPIs, y la migración usa se
 
 console.log(`\n${n - fallas}/${n} pruebas OK`)
 if (fallas) process.exit(1)
+
+// 02-12: solo "devolver" (rendido) suma al total en rojo; sin rendir es "a verificar" o "pedir ₲0" (#1335, #1330). Datos inventados.
+{
+  const filas = [
+    { ref: 'VT-9101', monto_devolver: 112000, accion: 'devolver' },
+    { ref: 'VT-9102', monto_devolver: 129000, accion: 'pedir_cobrado_0' },
+    { ref: 'VT-9103', monto_devolver: 99000, accion: 'verificar' },
+    { ref: 'VT-9104', monto_devolver: 50000 }, // vista vieja sin `accion` = devolver
+  ]
+  assert.equal(totalADevolverConfirmado(filas), 162000)
+  assert.deepEqual(aVerificar(filas).map(f => f.ref), ['VT-9102', 'VT-9103'])
+  assert.equal(accionDe(filas[3]), 'devolver')
+  assert.match(textoAccion(filas[1]), /guía en ₲0/)
+  const n = filaNoDobleCobro({ ref: 'VT-9102' }, '', new Date('2026-12-02T12:00:00Z'), 'x@y')
+  assert.deepEqual(n, { ref: 'VT-9102', monto: 0, no_doble_cobro: true, devuelto_en: null, nota: 'No fue doble cobro', actualizado_en: '2026-12-02T12:00:00.000Z', actualizado_por: 'x@y' })
+  console.log('ok - 02-12: devolver solo lo rendido; marca "no fue doble cobro"')
+}

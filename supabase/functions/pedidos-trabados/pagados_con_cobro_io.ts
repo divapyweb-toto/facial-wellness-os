@@ -19,7 +19,7 @@ async function leerCfg() {
 export async function leerFilas(desde: string) {
   const s = db();
   const { data: es, error } = await s.from("entregas")
-    .select("nro_guia_pap,guia_transportadora,transportadora,categoria,importe,cobrado,fecha_entrega,ciudad,n_referencia,venta_id,created_at,tienda,estado_pap")
+    .select("nro_guia_pap,guia_transportadora,transportadora,categoria,importe,cobrado,fecha_entrega,ciudad,n_referencia,venta_id,created_at,tienda,estado_pap,rendido")
     .eq("tienda", "voltra").in("categoria", ["en_proceso", "entregado"]).gte("created_at", `${desde}T00:00:00Z`)
     .or("importe.gt.0,cobrado.gt.0");
   if (error) throw new Error(`entregas: ${error.message}`);
@@ -37,11 +37,17 @@ export async function leerFilas(desde: string) {
   const ventas = [...(a.data ?? []), ...(b.data ?? [])] as VentaCruda[];
   const nombres = [...new Set([...ventas.map((v) => v.n_referencia), ...refs].filter(Boolean).map((r) => `#${String(r).replace(/^VT-/i, "")}`))];
   const { data: ps, error: e3 } = nombres.length
-    ? await s.from("shopify_pedidos").select("nombre,tags,raw->>financial_status").eq("es_borrador", false).in("nombre", nombres)
+    ? await s.from("shopify_pedidos").select("nombre,tags,pagado_en,raw->>financial_status").eq("es_borrador", false).in("nombre", nombres)
     : { data: [], error: null };
   if (e3) throw new Error(`shopify_pedidos: ${e3.message}`);
-  const pedidos: PedidoCrudo[] = (ps ?? []).map((p: Obj) => ({ nombre: String(p.nombre), tags: p.tags ?? [], financiero: p.financial_status == null ? null : String(p.financial_status) }));
-  return armarFilas(entregas, ventas, pedidos, desde);
+  const pedidos: PedidoCrudo[] = (ps ?? []).map((p: Obj) => ({
+    nombre: String(p.nombre), tags: p.tags ?? [], financiero: p.financial_status == null ? null : String(p.financial_status),
+    pagado_en: p.pagado_en == null ? null : String(p.pagado_en),
+  }));
+  // 02-12: marcados "no fue doble cobro". Sin la columna (migración sin aplicar) se sigue como antes.
+  const { data: ds } = await s.from("devoluciones_cliente").select("ref").eq("no_doble_cobro", true);
+  const descartados = new Set(((ds ?? []) as { ref: string }[]).map((d) => d.ref));
+  return armarFilas(entregas, ventas, pedidos, desde, descartados);
 }
 
 /** ¿Ya salió "entregar SIN COBRAR" (pago_courier_no_cobrar) para este pedido al verificar el pago? */

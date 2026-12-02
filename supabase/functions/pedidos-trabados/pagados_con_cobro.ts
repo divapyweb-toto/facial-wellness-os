@@ -23,6 +23,22 @@ export interface FilaPagadoCobro {
   senal: SenalPago | null; saldo: number | null;
   /** 21-11: estado del courier (entregas.estado_pap): para repetir el aviso el día del reparto. */
   estadoCourier?: string | null;
+  /** 02-12: la rendición del courier confirmó la plata (entregas.rendido). Sin rendir, "cobrado" puede ser solo el monto de la guía. */
+  rendido?: boolean | null;
+  /** 02-12: cuándo se verificó el pago (shopify_pedidos.pagado_en). */
+  pagadoEn?: string | null;
+  /** 02-12: marcado "no fue doble cobro" en devoluciones_cliente → no se avisa. */
+  descartado?: boolean;
+}
+
+/** 02-12: qué hacer con un pagado que figura cobrado. Misma regla que la vista devoluciones_doble_cobro (columna accion). */
+export type AccionCobrado = "devolver" | "pedir_cobrado_0" | "verificar";
+const diaPY = (iso: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Asuncion" }).format(new Date(iso));
+export function accionCobrado(f: Pick<FilaPagadoCobro, "rendido" | "pagadoEn" | "fechaEntrega">): AccionCobrado {
+  if (f.rendido) return "devolver";
+  const fe = String(f.fechaEntrega ?? "").slice(0, 10);
+  if (f.pagadoEn && /^\d{4}-\d{2}-\d{2}$/.test(fe) && !Number.isNaN(Date.parse(f.pagadoEn)) && diaPY(f.pagadoEn) >= fe) return "pedir_cobrado_0";
+  return "verificar";
 }
 export interface HechoPagadoCobro { ref: string; caso: CasoPagadoCobro; monto: number; resultado: string }
 export interface CfgPagadoCobro { activo: boolean; desde: string; diasResumen: number }
@@ -35,7 +51,8 @@ export type DepsPagadoCobro = DepsActuar & {
 
 export const CLAVE_CFG_PAGADOS_COBRO = "alerta_pagados_cobro";
 export const CANDADO_BASE_PAGADO_COBRO = "auto_pagado_cobro_base";
-export const claveCandadoPagadoCobro = (caso: CasoPagadoCobro | "en_reparto", ref: string) => `auto_pagado_cobro:${caso}:${ref}`;
+// 02-12: "cobrado_posible" = el aviso sin rendir (verificar / pedir ₲0); si después llega la rendición, sale el de "cobrado".
+export const claveCandadoPagadoCobro = (caso: CasoPagadoCobro | "en_reparto" | "cobrado_posible", ref: string) => `auto_pagado_cobro:${caso}:${ref}`;
 /** 21-11: la guía salió a reparto (Lucero "En camino", PaP "Asignado a ruta" o "En reparto"). */
 export const enReparto = (estado: string | null | undefined) => /en camino|asignado a ruta|en reparto/i.test(String(estado ?? ""));
 /** 21-11: cuánto hay que devolverle al cliente: lo cobrado, o lo cobrado de más sobre el saldo si el pago era parcial. */
@@ -86,7 +103,7 @@ export function casoPagadoCobro(f: FilaPagadoCobro): CasoPagadoCobro | null {
   if (monto <= 0) return null;
   // Pago parcial: el saldo conocido se puede cobrar; solo se avisa si la guía supera el saldo.
   if (f.senal === "parcial" && f.saldo != null && monto <= f.saldo) return null;
-  if (f.categoria === "entregado") return "cobrado";
+  if (f.categoria === "entregado") return f.descartado ? null : "cobrado";
   if (f.categoria === "en_proceso") return "en_camino";
   return null;
 }
@@ -97,12 +114,13 @@ export interface EntregaCruda {
   importe: number | null; cobrado: number | null; fecha_entrega: string | null; ciudad: string | null;
   n_referencia: string | null; venta_id: string | null; created_at: string | null; tienda: string | null;
   estado_pap?: string | null;
+  rendido?: boolean | null;
 }
 export interface VentaCruda { id: string; n_referencia: string | null; pago_anticipado: boolean | null; deleted_at: string | null }
-export interface PedidoCrudo { nombre: string; tags: unknown; financiero: string | null }
+export interface PedidoCrudo { nombre: string; tags: unknown; financiero: string | null; pagado_en?: string | null }
 
 /** entregas → venta (venta_id, si no n_referencia) → pedido de Shopify (#n). Solo Voltra y creadas desde `desde`. */
-export function armarFilas(entregas: EntregaCruda[], ventas: VentaCruda[], pedidos: PedidoCrudo[], desde: string): FilaPagadoCobro[] {
+export function armarFilas(entregas: EntregaCruda[], ventas: VentaCruda[], pedidos: PedidoCrudo[], desde: string, descartados: ReadonlySet<string> = new Set()): FilaPagadoCobro[] {
   const porId = new Map(ventas.map((v) => [v.id, v]));
   const porRef = new Map(ventas.filter((v) => v.n_referencia && !v.deleted_at).map((v) => [v.n_referencia!, v]));
   const pedidoDe = new Map(pedidos.map((p) => [p.nombre, p]));
@@ -125,6 +143,9 @@ export function armarFilas(entregas: EntregaCruda[], ventas: VentaCruda[], pedid
       senal: senalPago({ tags, financiero: p?.financiero ?? null, pagoAnticipado: v?.pago_anticipado ?? null }),
       saldo: saldoTag ? Number(saldoTag[1]) : null,
       estadoCourier: e.estado_pap ?? null,
+      rendido: e.rendido ?? null,
+      pagadoEn: p?.pagado_en ?? null,
+      descartado: descartados.has(ref),
     });
   }
   return filas;
@@ -160,6 +181,18 @@ export function textoEnCamino(f: FilaPagadoCobro): string {
 export function textoCobrado(f: FilaPagadoCobro): string {
   const n = escaparHtml(pedidoDeRef(f.ref)), c = nombreCourier(f.courier), monto = montoDe(f), fecha = fechaLinda(f.fechaEntrega);
   const guiaCorta = f.guia ? ` (guía ${escaparHtml(f.guia)})` : "";
+  const accion = accionCobrado(f);
+  // 02-12 (#1335, #1330): sin rendir, el "cobrado" de la planilla del courier puede ser solo el monto de la guía.
+  if (accion === "pedir_cobrado_0") {
+    return `💸 ${n}: pagó por transferencia el día de la entrega (${fecha}) y ${c}${guiaCorta} la figura cobrada ${formatearGuaranies(monto)}. ` +
+      `Lo más probable es que el repartidor NO haya cobrado: pedile a ${c} que pase la guía a ₲0. No devuelvas nada salvo que el cliente ` +
+      'diga que pagó dos veces. Si no fue doble cobro, marcalo en Voltra OS → Rendición → "Devoluciones por doble cobro".';
+  }
+  if (accion === "verificar") {
+    return `💸 <b>Posible doble cobro</b> ${n}: pagó por transferencia y ${c}${guiaCorta} lo figura cobrado ${formatearGuaranies(monto)} ` +
+      `al entregar el ${fecha}, pero todavía no está rendido. Antes de devolver, confirmá con ${c} (o con el cliente) si de verdad cobró. ` +
+      'Queda en Voltra OS → Rendición → "Devoluciones por doble cobro".';
+  }
   const devolver = montoADevolver(f);
   const parcial = f.senal === "parcial" && f.saldo != null ? ` Era pago parcial: el saldo era ${formatearGuaranies(f.saldo)}, se devuelve lo cobrado de más.` : "";
   // 21-11 (caso #1248): sin vueltas, qué hacer y cuánto.
@@ -232,7 +265,7 @@ export async function procesarPagadosConCobro(
   for (const { f, caso } of casos) {
     const monto = montoDe(f);
     if (viejos.has(f.ref) && caso === "cobrado") { hechos.push({ ref: f.ref, caso, monto, resultado: resultadoResumen }); continue; }
-    const id = claveCandadoPagadoCobro(caso, f.ref);
+    const id = caso === "cobrado" && accionCobrado(f) !== "devolver" ? claveCandadoPagadoCobro("cobrado_posible", f.ref) : claveCandadoPagadoCobro(caso, f.ref);
     // En camino y ya salió "entregar SIN COBRAR" al verificar el pago: no se repite (queda el candado).
     if (caso === "en_camino" && d.yaAvisadoAlVerificar && !(await d.existeCandado(id)) && (await d.yaAvisadoAlVerificar(pedidoDeRef(f.ref)))) {
       if (!simular) await d.tomarCandado(id, { ref: f.ref, caso, ya_avisado: "pago_courier_no_cobrar" });
