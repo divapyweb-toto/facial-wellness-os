@@ -1,6 +1,7 @@
 // _shared/texto_courier.ts · 10-10: mensaje listo para reenviar al courier (Lucero / Punto a Punto) desde Telegram.
 // La API no puede entrar al grupo del courier: el sistema arma el texto y Enrique lo reenvía con 2 toques.
 import { escaparHtml } from "./telegram_formato.ts";
+import { totalActual } from "./pedido_actual.ts";
 
 export type DatosCourier = {
   pedido: string;
@@ -36,7 +37,7 @@ export function datosCourierDesdeRaw(nombrePedido: string, raw: Record<string, u
     referencia: s(a.address2) || null,
     ciudad: s(a.city) || "?",
     ubicacion,
-    total: Number(r.total_price ?? NaN) || null,
+    total: totalActual(r) || null, // 02-12: el total ACTUAL (pedido editado), no total_price original
     pagado: fin === "paid",
   };
 }

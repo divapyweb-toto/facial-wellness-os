@@ -14,3 +14,9 @@ Deno.test("texto para el courier: datos del pedido, pin de la nota, cobro o ya p
   assert(avisoParaCourier(d, "x", "lucero").startsWith("📦 <b>Para reenviar a Lucero</b>"));
   assertEquals(datosCourierDesdeRaw("#1", {}, null).ciudad, "?");
 });
+
+Deno.test("02-12: pedido editado → el courier recibe el total actual, no el original", () => {
+  const d = datosCourierDesdeRaw("#9001", { total_price: "207000.00", current_total_price: "158000.00", shipping_address: { city: "Ciudad Inventada" } }, "+595981000000");
+  assertEquals(d.total, 158000);
+  assertEquals(datosCourierDesdeRaw("#9002", { total_price: "129000.00" }, null).total, 129000);
+});
