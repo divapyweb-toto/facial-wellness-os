@@ -1,5 +1,6 @@
 import { assertEquals } from "jsr:@std/assert@1";
 import { type DepsCourierWa, enviarACourier, partesPlantilla } from "./courier_wa.ts";
+import { adaptarResultadoCourier, avisarPorCourier } from "./aviso_courier_wa.ts";
 
 const CFG = {
   activo: true, tope_envios_dia: 3,
@@ -82,4 +83,55 @@ Deno.test("courier_wa: texto largo → varias plantillas numeradas, cada una ≤
   await enviarACourier({ courier: "pap", ref: "lote", texto: largo }, a.d);
   assertEquals(a.log.length, partes.length);
   assertEquals(partesPlantilla("corto"), ["corto"]);
+});
+
+// ---------- 02-12 · Lucero solo lo esencial (config_wa.transportadoras.solo_esencial) ----------
+const ESENCIALES = ["cancelacion", "direccion", "pagado_sin_cobro", "reclamo_vencido"];
+const CFG_ESENCIAL = { ...CFG, solo_esencial: { lucero: ESENCIALES } };
+const VENTANA = "2026-11-18T10:00:00Z";
+
+Deno.test("courier_wa solo_esencial: los 4 tipos esenciales a Lucero salen por WhatsApp", async () => {
+  for (const tipo of ESENCIALES) {
+    const a = deps({ ultimo: VENTANA, cfg: CFG_ESENCIAL });
+    const r = await enviarACourier({ courier: "lucero", ref: "VT-9001", texto: "x", tipo: tipo as never }, a.d);
+    assertEquals([r.ok, a.log.length], [true, 1], tipo);
+  }
+});
+
+Deno.test("courier_wa solo_esencial: tipo 'otro' o sin tipo a Lucero → no sale por WhatsApp, va el Telegram", async () => {
+  for (const tipo of ["otro", undefined] as const) {
+    const a = deps({ ultimo: VENTANA, cfg: CFG_ESENCIAL });
+    const r = await enviarACourier({ courier: "lucero", ref: "VT-9001", texto: "x", clave: "k-otro", ...(tipo ? { tipo } : {}) }, a.d);
+    assertEquals(r, { ok: false, enviados: [], fallas: ["no_esencial"] });
+    assertEquals([a.log.length, a.marcas.size], [0, 0]);
+    // Por el camino real de los avisos (avisarPorCourier): sale el Telegram de siempre.
+    const telegram: string[] = [];
+    const canal = { activo: true, enviar: async (x: Parameters<typeof enviarACourier>[0]) => adaptarResultadoCourier(await enviarACourier(x, a.d)) };
+    const avisar = avisarPorCourier(canal, async (t) => (telegram.push(t), { ok: true }), { courier: "lucero", ref: "VT-9001", textoCourier: "x", clave: "k2", ...(tipo ? { tipo } : {}) });
+    const res = await avisar("aviso para Enrique");
+    assertEquals([res.via, res.errorWhatsapp, telegram, a.log.length], ["telegram", "no_esencial", ["aviso para Enrique"], 0]);
+  }
+});
+
+Deno.test("courier_wa solo_esencial: PaP sin cambios (sin tipo u 'otro' sale igual)", async () => {
+  for (const tipo of ["otro", undefined] as const) {
+    const a = deps({ ultimo: VENTANA, cfg: CFG_ESENCIAL });
+    const r = await enviarACourier({ courier: "pap", ref: "VT-9002", texto: "x", ...(tipo ? { tipo } : {}) }, a.d);
+    assertEquals([r.ok, r.enviados], [true, ["+595981000333"]]);
+  }
+});
+
+Deno.test("courier_wa solo_esencial: sin la clave en config = como hoy (Lucero sin tipo sale)", async () => {
+  const a = deps({ ultimo: VENTANA });
+  assertEquals((await enviarACourier({ courier: "lucero", ref: "VT-9001", texto: "x", tipo: "otro" }, a.d)).ok, true);
+  const b = deps({ ultimo: VENTANA, cfg: { ...CFG, solo_esencial: "raro" } });
+  assertEquals((await enviarACourier({ courier: "lucero", ref: "VT-9001", texto: "x" }, b.d)).ok, true);
+});
+
+Deno.test("courier_wa solo_esencial: una clave que ya salió sigue 'repetido' (sin Telegram doble) y el tope sigue igual", async () => {
+  const a = deps({ ultimo: VENTANA, cfg: CFG_ESENCIAL });
+  a.marcas.add("transp_envio:k-viejo");
+  assertEquals((await enviarACourier({ courier: "lucero", ref: "VT-9001", texto: "x", clave: "k-viejo" }, a.d)).repetido, true);
+  const b = deps({ ultimo: VENTANA, cfg: CFG_ESENCIAL, hoy: 3 });
+  assertEquals((await enviarACourier({ courier: "lucero", ref: "VT-9001", texto: "x", tipo: "cancelacion" }, b.d)).fallas, ["Ana Prueba: tope_diario"]);
 });

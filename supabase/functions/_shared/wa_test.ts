@@ -165,3 +165,12 @@ Deno.test("enviarTexto con origen 'manual': queda en contenido.origen del regist
   assertFalse("origen" in (registros[1].contenido as Record<string, unknown>));
   _configurarWA();
 });
+
+Deno.test("enviarTexto: respuesta del agente de transportadoras queda marcada (fuera del tope de avisos)", async () => {
+  const { registros } = simular();
+  await enviarTexto("+595981000000", "Gracias.", { origen: "transportadora", respuestaAgente: true });
+  await enviarTexto("+595981000000", "Aviso.", { origen: "transportadora" });
+  const c = registros.map((r) => r.contenido as Record<string, unknown>);
+  assertEquals([c[0].origen, c[0].respuesta_agente, c[1].origen, c[1].respuesta_agente], ["transportadora", true, "transportadora", undefined]);
+  _configurarWA();
+});

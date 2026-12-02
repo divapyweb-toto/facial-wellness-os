@@ -6,7 +6,7 @@
 // activo = false (o sin la fila) = todo como antes.
 import { normalizarTelefonoPY } from "./telefono.ts";
 
-export type Transportadora = { telefono: string; nombre: string; empresa: string; /** recibe los avisos automáticos (default sí) */ avisos: boolean };
+export type Transportadora = { telefono: string; nombre: string; empresa: string; /** recibe los avisos automáticos (default sí) */ avisos: boolean; /** el agente le responde (default sí); false = sus mensajes quedan para administración */ agente: boolean };
 export type CfgTransportadoras = {
   activo: boolean;
   numeros: Transportadora[];
@@ -21,8 +21,16 @@ export type CfgTransportadoras = {
   contacto_plata: string | null;
   /** Llamadas de IA por número y por día (Paraguay). */
   tope_ia_dia: number;
-  /** Mensajes automáticos (avisos + respuestas) por número y por día. */
+  /** Avisos que el sistema INICIA (enviarACourier) por número y por día. Las respuestas del agente no cuentan acá. */
   tope_envios_dia: number;
+  /** 02-12: respuestas del agente por número y por día (tope propio, solo contra un ida y vuelta sin fin con otro bot). */
+  tope_respuestas_dia: number;
+  /**
+   * 02-12 (Enrique 26-11: "a lucero del este no escribirle demasiado por privado solo para lo sumamente esencial"): por
+   * courier, los tipos de aviso que pueden salir por WhatsApp, p. ej. { lucero: ["cancelacion","direccion",...] }. Courier
+   * sin lista = todo como antes. Con lista: un aviso sin tipo o de otro tipo no sale por WhatsApp (va el Telegram de siempre).
+   */
+  solo_esencial: Partial<Record<"lucero" | "pap", string[]>>;
 };
 
 export const CFG_TRANSPORTADORAS_DEFAULT: CfgTransportadoras = {
@@ -35,6 +43,8 @@ export const CFG_TRANSPORTADORAS_DEFAULT: CfgTransportadoras = {
   contacto_plata: null,
   tope_ia_dia: 15,
   tope_envios_dia: 40,
+  tope_respuestas_dia: 40,
+  solo_esencial: {},
 };
 
 const esObj = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
@@ -48,7 +58,7 @@ export function leerCfgTransportadoras(valor: unknown): CfgTransportadoras {
     if (!esObj(n)) continue;
     const tel = normalizarTelefonoPY(String(n.telefono ?? ""));
     if (!tel) continue;
-    numeros.push({ telefono: tel, nombre: String(n.nombre ?? "").trim() || tel, empresa: String(n.empresa ?? "").trim(), avisos: n.avisos !== false });
+    numeros.push({ telefono: tel, nombre: String(n.nombre ?? "").trim() || tel, empresa: String(n.empresa ?? "").trim(), avisos: n.avisos !== false, agente: n.agente !== false });
   }
   const d = CFG_TRANSPORTADORAS_DEFAULT;
   return {
@@ -61,7 +71,28 @@ export function leerCfgTransportadoras(valor: unknown): CfgTransportadoras {
     contacto_plata: typeof valor.contacto_plata === "string" && valor.contacto_plata.trim() ? valor.contacto_plata.trim() : null,
     tope_ia_dia: num(valor.tope_ia_dia, d.tope_ia_dia),
     tope_envios_dia: num(valor.tope_envios_dia, d.tope_envios_dia),
+    tope_respuestas_dia: num(valor.tope_respuestas_dia, d.tope_respuestas_dia),
+    solo_esencial: leerSoloEsencial(valor.solo_esencial),
   };
+}
+
+function leerSoloEsencial(v: unknown): Partial<Record<"lucero" | "pap", string[]>> {
+  const r: Partial<Record<"lucero" | "pap", string[]>> = {};
+  if (!esObj(v)) return r;
+  for (const c of ["lucero", "pap"] as const) {
+    if (Array.isArray(v[c])) r[c] = (v[c] as unknown[]).filter((x): x is string => typeof x === "string").map((x) => x.trim()).filter(Boolean);
+  }
+  return r;
+}
+
+/** ¿Este courier tiene filtro de "solo lo esencial"? (lista presente, aunque esté vacía = no se le inicia nada). */
+export const conSoloEsencial = (cfg: Pick<CfgTransportadoras, "solo_esencial">, courier: "lucero" | "pap") => Array.isArray(cfg.solo_esencial[courier]);
+
+/** ¿Puede salir por WhatsApp un aviso de este tipo a este courier? Sin lista = sí (como antes); con lista = solo si el tipo está. */
+export function avisoPermitido(cfg: Pick<CfgTransportadoras, "solo_esencial">, courier: "lucero" | "pap", tipo: string | null | undefined): boolean {
+  const lista = cfg.solo_esencial[courier];
+  if (!Array.isArray(lista)) return true;
+  return !!tipo && lista.includes(tipo);
 }
 
 /** La transportadora de ese teléfono (cualquier formato PY), o null. Con el modo apagado, siempre null. */

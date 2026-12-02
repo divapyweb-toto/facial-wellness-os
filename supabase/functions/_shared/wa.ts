@@ -23,6 +23,8 @@ export type OpcionesEnvio = {
    * Enrique está atendiendo.
    */
   origen?: "manual" | "transportadora";
+  /** 02-12: respuesta del agente de transportadoras (contenido.respuesta_agente = true): no cuenta en el tope de avisos. */
+  respuestaAgente?: boolean;
 };
 
 export type FilaMensajeSaliente = {
@@ -204,7 +206,9 @@ async function enviar(
       wa_message_id: resultado.wa_message_id ?? null,
       tipo,
       texto: textoVisible,
-      contenido: opciones?.origen ? { ...payload, origen: opciones.origen } : payload,
+      contenido: opciones?.origen
+        ? { ...payload, origen: opciones.origen, ...(opciones.respuestaAgente ? { respuesta_agente: true } : {}) }
+        : payload,
       estado: resultado.ok ? "enviado" : "fallido",
       error: errorDetalle,
     });

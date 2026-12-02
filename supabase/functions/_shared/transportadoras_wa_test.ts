@@ -5,7 +5,7 @@ const CFG = { activo: true, numeros: [{ telefono: "0981 000 111", nombre: "Ana P
 
 Deno.test("transportadoras: normaliza teléfonos y descarta los inválidos", () => {
   const c = leerCfgTransportadoras(CFG);
-  assertEquals(c.numeros, [{ telefono: "+595981000111", nombre: "Ana Prueba", empresa: "Courier Uno", avisos: true }]);
+  assertEquals(c.numeros, [{ telefono: "+595981000111", nombre: "Ana Prueba", empresa: "Courier Uno", avisos: true, agente: true }]);
   assertEquals(c.aviso_telegram_horas, 2);
 });
 

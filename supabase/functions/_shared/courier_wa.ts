@@ -5,11 +5,14 @@
 //   · ventana de 24 h abierta (la transportadora escribió hace < 24 h) → texto libre (gratis); cerrada → plantilla de
 //     utilidad voltra_aviso_transportadora ({{1}} nombre, {{2}} ref, {{3}} texto en una línea), solo si está APROBADA.
 //   · clave (opcional): candado en eventos_crudos transp_envio:<clave>; con la misma clave nunca sale dos veces.
-//   · tope: tope_envios_dia mensajes automáticos por número y por día de Paraguay.
+//   · tope: tope_envios_dia avisos por número y por día de Paraguay (las respuestas del agente no cuentan: 02-12).
+//   · tipo (02-12): con config_wa.transportadoras.solo_esencial.<courier> = [tipos], un aviso sin tipo o de otro tipo NO
+//     sale por WhatsApp (fallas ["no_esencial"], ok false → quien llama manda su Telegram, igual que con el tope).
 //   · ok = salió a al menos un número. Si ok es false, quien llama sigue con su Telegram de siempre (red de seguridad).
 import { db } from "./db.ts";
 import { inicioDiaPY } from "./telegram_politica.ts";
-import { courierDe, leerCfgTransportadoras, type Transportadora } from "./transportadoras_wa.ts";
+import { avisoPermitido, courierDe, leerCfgTransportadoras, type Transportadora } from "./transportadoras_wa.ts";
+import type { TipoAvisoCourier } from "./aviso_courier_wa.ts";
 import { unaLinea } from "./transportadoras_agente.ts";
 import { enviarPlantilla, enviarTexto, type ResultadoEnvio } from "./wa.ts";
 import { estadoPlantilla } from "./plantilla_meta.ts";
@@ -24,6 +27,8 @@ export type PedidoEnvioCourier = {
   clave?: string | null;
   /** Horas hábiles (7-22, Asunción) sin "leído" ni respuesta antes del Telegram de respaldo a Enrique. Default 4; pagados 3. */
   plazoLecturaH?: number;
+  /** Tipo de aviso (02-12, Lucero solo lo esencial): lo filtra config_wa.transportadoras.solo_esencial. */
+  tipo?: TipoAvisoCourier;
 };
 /**
  * ok = salió a al menos un número. repetido = esa clave YA SALIÓ BIEN antes (el candado se cierra solo después de un envío
@@ -36,6 +41,7 @@ export type DepsCourierWa = {
   ahora(): Date;
   config(): Promise<unknown>;
   ultimoEntranteEn(telefono: string): Promise<string | null>;
+  /** Avisos de hoy a ese número (origen transportadora, SIN las respuestas del agente). */
   enviadosHoy(telefono: string, desdeISO: string): Promise<number>;
   /** ¿Ya le salió algún mensaje nuestro (cualquier origen) a este número? Si no, el texto libre lleva la presentación. */
   yaLeEscribimos(telefono: string): Promise<boolean>;
@@ -81,6 +87,7 @@ export async function enviarACourier(p: PedidoEnvioCourier, deps: DepsCourierWa 
   if (!p.texto?.trim()) return { ok: false, enviados: [], fallas: ["texto_vacio"] };
   const clave = p.clave ? `${PREFIJO_ENVIO}${p.clave}` : null;
   if (clave && await deps.yaEnviado(clave)) return { ok: true, enviados: [], fallas: [], repetido: true };
+  if (!avisoPermitido(cfg, p.courier, p.tipo)) return { ok: false, enviados: [], fallas: ["no_esencial"] };
   const destinos = cfg.numeros.filter((n) => n.avisos && courierDe(n) === p.courier);
   if (!destinos.length) return { ok: false, enviados: [], fallas: [`sin_numero_de_${p.courier}`] };
   const ahora = deps.ahora();
@@ -135,7 +142,7 @@ export const depsCourierWaReales: DepsCourierWa = {
     const { data: c } = await db().from("wa_clientes").select("id").eq("telefono", telefono).maybeSingle();
     if (!c) return 0;
     const { count } = await db().from("wa_mensajes").select("id", { count: "exact", head: true }).eq("cliente_id", c.id)
-      .eq("direccion", "out").eq("contenido->>origen", "transportadora").gte("creado_en", desdeISO);
+      .eq("direccion", "out").eq("contenido->>origen", "transportadora").is("contenido->>respuesta_agente", null).gte("creado_en", desdeISO);
     return count ?? 0;
   },
   async yaLeEscribimos(telefono) {
