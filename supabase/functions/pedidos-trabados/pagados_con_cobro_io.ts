@@ -44,8 +44,9 @@ export async function leerFilas(desde: string) {
     nombre: String(p.nombre), tags: p.tags ?? [], financiero: p.financial_status == null ? null : String(p.financial_status),
     pagado_en: p.pagado_en == null ? null : String(p.pagado_en),
   }));
-  // 02-12: marcados "no fue doble cobro". Sin la columna (migración sin aplicar) se sigue como antes.
-  const { data: ds } = await s.from("devoluciones_cliente").select("ref").eq("no_doble_cobro", true);
+  // 02-12: marcados "no fue doble cobro" o ya devueltos: no se vuelve a avisar "cobrado" (#1027 y #1221 recibieron un
+  // "Posible doble cobro" el 02-12 aunque ya estaban devueltos). Sin la columna (migración sin aplicar) se sigue como antes.
+  const { data: ds } = await s.from("devoluciones_cliente").select("ref").or("no_doble_cobro.eq.true,devuelto_en.not.is.null");
   const descartados = new Set(((ds ?? []) as { ref: string }[]).map((d) => d.ref));
   return armarFilas(entregas, ventas, pedidos, desde, descartados);
 }

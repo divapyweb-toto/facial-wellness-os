@@ -123,7 +123,7 @@ function getTipo(nombre) {
   if (familiaProducto(nombre) === 'inhalador') return 'Inhalador de menta' // 09-11: antes que tiras ("nasal")
   if (familiaProducto(nombre) === 'kit') return 'Kit Deporte'
   if (n.includes('gudair') || (n.includes('tira') && n.includes('parche'))) return 'Pack Gudair'
-  if (n.includes('bebird')) return 'Bebird Pro' // FIX bebird antes de lengua: "Limpiador de Oídos" contiene "limpiador"
+  if (n.includes('bebird')) return 'Bebird EarSight Plus' // 02-12: el de Voltra es el EarSight Plus · FIX bebird antes de lengua: "Limpiador de Oídos" contiene "limpiador"
   if (n.includes('tira') || n.includes('nasal') || n.includes('nose') || n.includes('strip')) return 'Tiras nasales'
   if (n.includes('raspador') || n.includes('lengua') || n.includes('limpiador') || n.includes('tongue') || n.includes('scraper')) return 'Raspador de lengua'
   if (n.includes('parche') || n.includes('bucal') || n.includes('mouth') || n.includes('tape')) return 'Parche Bucal'
@@ -138,7 +138,7 @@ function getDesc(nombre, cantidad) {
   if (familiaProducto(nombre) === 'inhalador') return `Inhalador de menta (${u} unidad${u > 1 ? 'es' : ''})` // 09-11
   if (familiaProducto(nombre) === 'kit') return `Kit Deporte: Botella Flexible + Tiras nasales (${u} kit${u > 1 ? 's' : ''})`
   if (n.includes('gudair') || (n.includes('tira') && n.includes('parche'))) return `Pack Gudair (${u} unidad${u > 1 ? 'es' : ''})`
-  if (n.includes('bebird')) return 'Bebird Pro - Limpiador de Oídos' // FIX bebird antes de lengua: "Limpiador de Oídos" contiene "limpiador"
+  if (n.includes('bebird')) return 'Bebird EarSight Plus - Limpiador de oídos con cámara' // 02-12 · FIX bebird antes de lengua: "Limpiador de Oídos" contiene "limpiador"
   if (n.includes('tira') || n.includes('nasal') || n.includes('nose') || n.includes('strip')) return 'Tiras nasales (30 unidades)'
   if (n.includes('raspador') || n.includes('lengua') || n.includes('limpiador') || n.includes('tongue') || n.includes('scraper')) return 'Limpiador de Lengua Facial Wellness'
   if (n.includes('parche') || n.includes('bucal') || n.includes('mouth') || n.includes('tape')) return 'Parches bucales (30 unidades)'

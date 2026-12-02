@@ -14,7 +14,8 @@ const FAMILIAS = {
   botella: { nombre: 'Botella Flexible', uno: 'unidad', varios: 'unidades' },
   kit: { nombre: 'Kit Deporte (botella + tiras nasales)', uno: 'kit', varios: 'kits' },
   gudair: { nombre: 'Pack Gudair (tiras + parches)', uno: 'pack', varios: 'packs' },
-  bebird: { nombre: 'Bebird Pro (limpiador de oídos)', uno: 'unidad', varios: 'unidades' },
+  // 02-12: el Bebird que vende Voltra es el EarSight Plus (Shopify 15531098341459), no el Pro de Facial Wellness.
+  bebird: { nombre: 'Bebird EarSight Plus (limpiador de oídos con cámara)', uno: 'unidad', varios: 'unidades' },
 }
 
 const cantidadDe = (c) => {
