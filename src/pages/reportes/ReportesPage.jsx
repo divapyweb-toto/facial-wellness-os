@@ -19,6 +19,7 @@ import {
 import { familiaProducto } from '../../lib/recompra'
 import { calcularMetricasAds } from '../../lib/metricasAds'
 import { tasaEntregaRealista, textoEsperada, textoRango, colorTasa } from '../../lib/tasaEntrega'
+import { costosPorFamilia, pedidosSinVenta, resumenPorEntregar } from '../../lib/porEntregar'
 
 // Normaliza n_referencia igual que metricasAds/AdsPage (para cruzar ventas ↔ entregas)
 const normRef = (ref) => {
@@ -118,6 +119,24 @@ export default function ReportesPage() {
       fetchAll(() => supabase.from('productos').select('id, nombre, costo_unit, activo').eq('activo', true)),
       fetchAll(() => supabase.from('entregas').select('n_referencia, categoria, estado_pap, motivo, importe, rendido, dias_rendicion, fecha_entrega').gte('fecha_entrega', inicio).lte('fecha_entrega', fin), { columnaOrden: 'nro_guia_pap' }),
     ])
+
+    // ── 03-12: pedidos confirmados de Shopify (Voltra) del mes que todavía no tienen venta cargada ──
+    // shopify_pedidos no tiene columna tienda: son todos de la tienda Voltra, así que con "Facial Wellness" no se suman.
+    let sinVenta = []
+    if (getTienda() !== 'fw') {
+      try {
+        const hasta = new Date(year, month, 1).toISOString().slice(0, 10)
+        const { data: sp } = await supabaseCrudo.from('shopify_pedidos')
+          .select('nombre, total, estado_confirmacion, es_borrador, tags, raw->>cancelled_at, raw->>test, raw->line_items')
+          .gte('creado_en', `${inicio}T00:00:00-03:00`).lt('creado_en', `${hasta}T00:00:00-03:00`)
+        const filas = (sp || []).map(r => ({ ...r, cancelado: !!r.cancelled_at, test: r.test === 'true' }))
+        const refs = filas.map(r => `VT-${String(r.nombre || '').replace(/\D/g, '')}`).filter(r => r !== 'VT-')
+        const { data: conVenta } = refs.length
+          ? await supabaseCrudo.from('ventas').select('n_referencia').is('deleted_at', null).in('n_referencia', refs)
+          : { data: [] }
+        sinVenta = pedidosSinVenta(filas, new Set((conVenta || []).map(v => v.n_referencia)))
+      } catch (e) { console.warn('Reportes: pedidos sin venta', e?.message) /* sin esto, "por entregar" cuenta solo las ventas pendientes */ }
+    }
 
     // ── Gastos que se cargan solos (Meta diario, WhatsApp API, Claude API, fijos) ──
     // El cliente crudo a propósito: la tienda se filtra adentro, y si la
@@ -370,6 +389,16 @@ export default function ReportesPage() {
     // lo devuelto vuelve al stock, así que su mercadería no se pierde).
     const sumC = (f) => enCaminoLineas.reduce((s, v) => s + (f(v) || 0), 0)
     const gananciaProyectada = utilidadNetaCalc + tasaHist * (sumC(v => v.total) - sumC(v => v.costo_prod)) - sumC(v => v.costo_envio)
+    // 03-12: "por entregar" = ventas pendientes + confirmados de Shopify sin venta. Flete de los sin venta: el promedio por
+    // pedido de las ventas del mes con flete cargado (sin ventas con flete: ₲30.000 de referencia).
+    const fletePorRef = {}
+    ;(ventas || []).forEach(v => { if ((v.costo_envio || 0) > 0) fletePorRef[v.n_referencia] = (fletePorRef[v.n_referencia] || 0) + v.costo_envio })
+    const fletesMes = Object.values(fletePorRef)
+    const fletePromedio = fletesMes.length ? Math.round(fletesMes.reduce((s, x) => s + x, 0) / fletesMes.length) : 30000
+    const porEntregar = resumenPorEntregar({
+      ventasPendientes: enCaminoLineas, sinVenta, costoPorFamilia: costosPorFamilia(productos),
+      fletePromedio, tasa: tasaHist, utilidadFirme: utilidadNetaCalc,
+    })
 
     // ── Detalle de Meta Ads por producto (recalculado igual que la página Campañas) ──
     // campanas_ads solo guarda { mes, nombre(familia), gasto }; CPA/ROAS/ganancia se calculan al vuelo.
@@ -469,6 +498,7 @@ export default function ReportesPage() {
       // Misma corrección que arriba: denominador = resueltos, no total enviado.
       tasaEntrega: pedMes.resueltos ? (pedMes.entregados / pedMes.resueltos) * 100 : 0,
       enviadosReales, enCamino, tasaMin, tasaMax, tasaEsperada, tasaHist, tasaHistFuente, gananciaProyectada, tasaR,
+      porEntregar, fletePromedio, esMesEnCurso,
       gastosTodo: totalGastos + totalGastoAds + auto.totalGs,
       utilidadNeta: utilidadNetaCalc,
       posibleDobleAds: posibleDobleAdsRep,
@@ -963,7 +993,7 @@ ${(d.alertas && d.alertas.length) ? `<h2>12. Alertas</h2><ul>${d.alertas.map(a =
               { label: 'Ventas brutas', value: formatGs(datos.ventasBrutas), sub: 'Cobrado (entregadas)', color: 'var(--text-primary)' },
               { label: 'Costo de venta', value: formatGs(datos.costoMercaderiaVendida), sub: 'Mercadería vendida (entregada)', color: 'var(--red)' },
               { label: 'Margen %', value: formatPct(datos.margenPct), sub: 'Ingreso neto / ventas', color: datos.margenPct > 40 ? 'var(--green)' : 'var(--yellow)' },
-              { label: 'Ganancia firme', value: formatGs(datos.utilidadNeta), sub: `Lo ya cerrado · proyectada ${formatGs(datos.gananciaProyectada)}`, color: datos.utilidadNeta > 0 ? 'var(--green)' : 'var(--red)' },
+              { label: 'Ganancia firme', value: formatGs(datos.utilidadNeta), sub: `Lo ya entregado · esperada ${formatGs(datos.porEntregar.utilidadEsperada)}`, color: datos.utilidadNeta > 0 ? 'var(--green)' : 'var(--red)' },
               { label: 'Paquetes enviados', value: datos.enviadosReales, sub: `${datos.entregados} entregados · ${datos.enCamino} en camino`, color: 'var(--text-primary)' },
               { label: 'Devoluciones', value: datos.devueltos, sub: `${formatGs(datos.fleteDevoluciones)} en flete perdido`, color: datos.devueltos > 10 ? 'var(--red)' : 'var(--yellow)' },
               {
@@ -981,6 +1011,24 @@ ${(d.alertas && d.alertas.length) ? `<h2>12. Alertas</h2><ul>${d.alertas.map(a =
               </div>
             ))}
           </div>
+
+          {/* 03-12: lo que falta entregar. La ganancia firme no lo cuenta: así el mes en curso no se lee como pérdida. */}
+          {datos.porEntregar.n > 0 && (
+            <div style={{ padding: '12px 14px', borderRadius: 8, background: 'rgba(59,130,246,0.08)', border: '1px solid var(--blue, #3b82f6)', fontSize: 12.5, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 18, marginBottom: 6 }}>
+                <div><div style={{ fontSize: 11, color: 'var(--text-muted)' }}>En camino / por entregar</div>
+                  <div style={{ fontSize: 16, fontWeight: 800, color: 'var(--text-primary)' }}>{datos.porEntregar.n} pedido{datos.porEntregar.n !== 1 ? 's' : ''} · {formatGs(datos.porEntregar.facturacion)}</div></div>
+                <div><div style={{ fontSize: 11, color: 'var(--text-muted)' }}>Utilidad esperada (estimación)</div>
+                  <div style={{ fontSize: 16, fontWeight: 800, color: datos.porEntregar.utilidadEsperada > 0 ? 'var(--green)' : 'var(--red)' }}>{formatGs(datos.porEntregar.utilidadEsperada)}</div></div>
+              </div>
+              {datos.esMesEnCurso && <div style={{ fontWeight: 700, color: 'var(--text-primary)' }}>Faltan entregar {datos.porEntregar.n} pedido{datos.porEntregar.n !== 1 ? 's' : ''} por {formatGs(datos.porEntregar.facturacion)}: la ganancia firme de arriba todavía no los cuenta.</div>}
+              <div>
+                {datos.porEntregar.nVentas} ya cargado{datos.porEntregar.nVentas !== 1 ? 's' : ''} en Ventas sin resolver y {datos.porEntregar.nSinVenta} confirmado{datos.porEntregar.nSinVenta !== 1 ? 's' : ''} que todavía no se despacharon.
+                {' '}La esperada suma a la firme lo que dejarían si se entregan al {Math.round(datos.porEntregar.tasa * 100)}% ({datos.tasaHistFuente}): precio − producto sobre lo que se entrega, menos el flete de todos ({formatGs(datos.porEntregar.flete)}; {formatGs(datos.fletePromedio)} por pedido para los que no tienen venta). Meta y fijos ya están restados en la firme.
+                {' '}IVA incluido en lo que se espera cobrar: ~{formatGs(datos.porEntregar.ivaIncluido)} (no se resta, igual que en la firme).
+              </div>
+            </div>
+          )}
 
           {/* Desglose de utilidad (P&L) */}
           {datos.posibleDobleAds && (
