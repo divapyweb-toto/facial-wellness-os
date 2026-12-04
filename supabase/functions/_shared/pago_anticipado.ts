@@ -268,6 +268,14 @@ export function textoRegaloConCorte(texto: string, base: Date): string {
   return texto.replaceAll("{hasta}", textoHastaRegalo(corteRegalo(base)));
 }
 
+/** Texto final del regalo para la oferta (procesar-envios y wa-webhook dicen lo mismo): {hasta} con el corte calculado
+ *  desde la confirmación del pedido (o `ahora` si todavía no tiene). null si la prueba no tiene texto. */
+export function textoRegaloAB(cfg: CfgRegaloAB, pedido: { confirmado_en?: string | null } | null, ahora: Date): string | null {
+  if (!cfg.texto) return null;
+  const c = pedido?.confirmado_en ? Date.parse(pedido.confirmado_en) : NaN;
+  return textoRegaloConCorte(cfg.texto, Number.isNaN(c) ? ahora : new Date(c));
+}
+
 /**
  * Al verificar el pago de un pedido del grupo B (OFERTA_REGALO_TRANSF, sin REGALO_INHALADOR todavía, no cancelado):
  * 'regalo' = pagó antes del corte y el pedido no está preparado ni salió → se suma REGALO_INHALADOR;

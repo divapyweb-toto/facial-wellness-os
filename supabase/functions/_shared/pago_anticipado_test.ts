@@ -120,3 +120,11 @@ Deno.test("04-12 regalo_ab: al pagar → regalo antes del corte; tarde después,
   assertEquals(_evalRegalo({ ...B, raw: { cancelled_at: "2026-12-09T14:00:00Z" } }, antes), null);
   assertEquals(_evalRegalo({ ...B, tags: [...B.tags, "REEMPLAZADO_POR_#9"] }, antes), null);
 });
+
+import { textoRegaloAB as _textoAB } from "./pago_anticipado.ts";
+Deno.test("04-12 regalo_ab: textoRegaloAB arma {hasta} desde la confirmación (o ahora)", () => {
+  const cfg = { activo: true, desde: "2026-12-09", texto: "🎁 Si lo pagás antes de {hasta}, va de regalo.", stockMin: 50 };
+  assertEquals(_textoAB(cfg, { confirmado_en: "2026-12-11T18:00:00Z" }, new Date("2026-12-11T19:00:00Z")), "🎁 Si lo pagás antes de las 12:00 del lunes 14/12, va de regalo.");
+  assertEquals(_textoAB(cfg, null, new Date("2026-12-09T13:00:00Z")), "🎁 Si lo pagás antes de las 12:00 del miércoles 09/12, va de regalo.");
+  assertEquals(_textoAB({ ...cfg, texto: null }, null, new Date()), null);
+});

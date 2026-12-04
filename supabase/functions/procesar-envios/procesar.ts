@@ -40,7 +40,7 @@ import {
   leerConfigRegaloAB,
   REGALO_AB_APAGADO,
   regaloABCorre,
-  textoRegaloConCorte,
+  textoRegaloAB,
   TAG_OFERTA_REGALO_CONTROL,
   TAG_OFERTA_REGALO_TRANSF,
   type CfgPagoRequerido,
@@ -833,8 +833,7 @@ function decidirOfertaPrioridad(ctx: Contexto, cfg: Config, ahora: Date, horario
   if (regaloABCorre(rab, fechaLocal(ahora), ctx.stockInhalador)) {
     const grupo = grupoRegaloAB(ctx.pedido.nombre ?? String(ctx.pedido.shopify_order_id));
     // {hasta} = el corte del regalo (primer día hábil 12:00 desde la confirmación): la misma cuenta que hace el pago verificado.
-    const base = ctx.pedido.confirmado_en && !Number.isNaN(Date.parse(ctx.pedido.confirmado_en)) ? new Date(ctx.pedido.confirmado_en) : ahora;
-    if (grupo === "B") return { accion: "texto", to, texto: `${textoOfertaPrioridad(pp)}\n${textoRegaloConCorte(rab.texto ?? "", base)}`, etiquetas: [TAG_OFERTA_REGALO_TRANSF] };
+    if (grupo === "B") return { accion: "texto", to, texto: `${textoOfertaPrioridad(pp)}\n${textoRegaloAB(rab, ctx.pedido, ahora) ?? ""}`, etiquetas: [TAG_OFERTA_REGALO_TRANSF] };
     if (grupo === "A") return { accion: "texto", to, texto: textoOfertaPrioridad(pp), etiquetas: [TAG_OFERTA_REGALO_CONTROL] };
   }
   return { accion: "texto", to, texto: textoOfertaPrioridad(pp) };
