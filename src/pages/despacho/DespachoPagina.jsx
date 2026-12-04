@@ -334,6 +334,8 @@ function mapearGrupoAPedidos(grupoRows) {
   return items.map((it, i) => ({
     ...regla,
     n_referencia: ref, tienda, origenWhatsApp, cliente_nombre: nombre, ciudad, departamento, direccion,
+    // 04-12: regalo por etiqueta (REGALO_INHALADOR, prueba "transferencia + regalo"): la guía y la planilla lo muestran.
+    regaloInhalador: /(^|[\s,])regalo_inhalador($|[\s,])/.test(tagsTxt),
     referencia_dir: refDir,          // separada: Lucero la pide en su propia columna
     telefono, producto_nombre: it.producto_nombre, cantidad: it.cantidad,
     total: totales[i], fecha, estado_releasit: estado, pagadoShopify, retiroConfirmado, prioridad,
@@ -952,6 +954,7 @@ function ventaAPedido(v) {
     prepago: pagado,
     // 12-10: Ventas no guarda tags: lo pagado por adelantado (pago con prioridad) va primero.
     prioridad: pagado,
+    regaloInhalador: !!v.regaloInhalador, // 04-12: etiqueta REGALO_INHALADOR del pedido (clasificarVentasPendientes)
     tienda: v.tienda || undefined,
     // 13-10: entrega programada leída de Shopify (ver programadasPorRef).
     entregaProgramada: v.entregaProgramada || null,
@@ -1297,7 +1300,9 @@ function clasificarVentasPendientes(ventas, filasShopify) {
       pagoRequeridoTag: tags.includes('pago_anticipado_requerido'),
     })
     // 16-11: la marca viaja con la venta (solo en memoria; la base no se toca) para que ventaAPedido ponga ₲0.
-    if (r.sale) sale.push(pagadoTags && !v.pago_anticipado ? { ...v, pagadoShopify: true } : v)
+    // 04-12: regalo por etiqueta (REGALO_INHALADOR): la guía y la planilla lo muestran.
+    const conRegalo = tags.includes('regalo_inhalador') ? { regaloInhalador: true } : {}
+    if (r.sale) sale.push(pagadoTags && !v.pago_anticipado ? { ...v, pagadoShopify: true, ...conRegalo } : { ...v, ...conRegalo })
     else noSale.push({ ref: v.n_referencia, ciudad: v.ciudad, total: v.total, fecha: v.fecha, clave: r.clave, motivo: r.motivo, quien: r.quien, detalle: r.detalle,
       dias: Math.max(0, Math.round((Date.parse(hoyParaguay()) - Date.parse(String(v.fecha || hoyParaguay()).slice(0, 10))) / 86400000)) })
   }

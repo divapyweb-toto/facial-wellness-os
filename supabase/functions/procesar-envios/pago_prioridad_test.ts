@@ -180,11 +180,13 @@ Deno.test("28-10 (#1027): pago parcial (SALDO_PENDIENTE / PAGO_PARCIAL) → no s
 });
 
 // ─── 04-12: prueba A/B "transferencia + regalo" ───
-const RAB = { activo: true, desde: "2026-10-12", texto: "🎁 Y si lo pagás por transferencia, te regalamos un Inhalador de Menta en el mismo paquete.", stockMin: 50 };
+const RAB = { activo: true, desde: "2026-10-12", texto: "🎁 Si lo pagás por transferencia antes de {hasta}, te regalamos un Inhalador de Menta en el mismo paquete.", stockMin: 50 };
 Deno.test("04-12 regalo_ab: B (pedido par) suma el texto y OFERTA_REGALO_TRANSF; A (impar) igual que siempre con OFERTA_REGALO_CONTROL", () => {
   const b = decidir(prio({ shopify_order_id: 1002, clave_unica: "prio:1002" }), ctx({ shopify_order_id: 1002, nombre: "#1002" }, { ultimaEntrada: ABIERTA, stockInhalador: 200 }), cfg({ regaloAB: RAB }), AHORA, horario);
   assert(b.accion === "texto");
-  assert(b.texto.endsWith(RAB.texto));
+  assert(b.texto.endsWith("🎁 Si lo pagás por transferencia antes de las 12:00 del martes 13/10, te regalamos un Inhalador de Menta en el mismo paquete."), b.texto);
+  const b2 = decidir(prio({ shopify_order_id: 1002 }), ctx({ shopify_order_id: 1002, nombre: "#1002", confirmado_en: "2026-10-12T12:00:00Z" }, { ultimaEntrada: ABIERTA, stockInhalador: 200 }), cfg({ regaloAB: RAB }), AHORA, horario);
+  assert(b2.accion === "texto" && b2.texto.includes("antes de las 12:00 del lunes 12/10"), b2.accion === "texto" ? b2.texto : b2.accion);
   assertEquals(b.etiquetas, ["OFERTA_REGALO_TRANSF"]);
   const a = decidir(prio(), ctx({}, { ultimaEntrada: ABIERTA, stockInhalador: 200 }), cfg({ regaloAB: RAB }), AHORA, horario);
   assert(a.accion === "texto");

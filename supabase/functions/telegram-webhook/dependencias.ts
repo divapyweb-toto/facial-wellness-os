@@ -13,7 +13,7 @@ import type { ClaveTextoCliente, Dependencias, PedidoContexto } from "./procesar
 export async function obtenerPedido(id: number): Promise<PedidoContexto | null> {
   const { data: p, error } = await db()
     .from("shopify_pedidos")
-    .select("shopify_order_id, nombre, estado_confirmacion, estado_envio, tags, cliente_id, raw, courier, telefono")
+    .select("shopify_order_id, nombre, estado_confirmacion, estado_envio, tags, cliente_id, raw, courier, telefono, confirmado_en")
     .eq("shopify_order_id", id)
     .maybeSingle();
   if (error) throw new Error(error.message);
@@ -59,6 +59,7 @@ export async function obtenerPedido(id: number): Promise<PedidoContexto | null> 
     raw: (p.raw as Record<string, unknown> | null) ?? null,
     courier,
     telefono: (p.telefono as string | null) ?? null,
+    confirmado_en: (p.confirmado_en as string | null) ?? null,
     venta_con_courier: ventaConCourier,
   };
 }

@@ -244,15 +244,51 @@ export function regaloABCorre(cfg: CfgRegaloAB, hoy: string, stock: number | nul
   return cfg.activo && !!cfg.desde && hoy >= cfg.desde && typeof stock === "number" && stock > cfg.stockMin;
 }
 
-/** Al verificar el pago: ¿se suma REGALO_INHALADOR? Grupo B con la oferta, sin regalo todavía, no preparado ni cancelado. */
-export function regaloPorPago(p: { tags?: unknown; raw?: unknown; estado_envio?: string | null }): boolean {
-  const t = tagsMayus(p.tags);
-  if (!t.includes(TAG_OFERTA_REGALO_TRANSF) || t.includes(TAG_REGALO_INHALADOR)) return false;
-  if (t.some((x) => x.includes("CANCELADO") || x.startsWith("REEMPLAZADO_POR_"))) return false;
-  const r = esObj(p.raw) ? p.raw : {};
-  if (r.cancelled_at || r.cancelledAt) return false;
-  const fs = String(r.fulfillment_status ?? r.displayFulfillmentStatus ?? "").toLowerCase();
-  if (fs === "fulfilled" || fs === "partial") return false;
-  if (ENVIO_YA_SALIO.has(String(p.estado_envio ?? "").toUpperCase())) return false; // ya salió con el courier
-  return true;
+// 04-12 (Enrique: "si yo ya despaché el producto y ahí el cliente me paga, ya no tengo forma de meter el inhalador en su
+// paquete, entonces tiene que ser antes de despachar"): el regalo vale si el pago llega antes del CORTE, que es el primer
+// día hábil (lun-vie) a las 12:00 de Paraguay desde que se confirmó el pedido (la lista de despacho sale 12:30). El texto
+// de la oferta muestra ese mismo corte ({hasta}), calculado con la misma hora de confirmación.
+const PY_MS = 3 * 3_600_000; // Paraguay UTC−3 fijo
+export function corteRegalo(base: Date): Date {
+  const py = new Date(base.getTime() - PY_MS); // reloj de Paraguay en los campos UTC
+  const dia = new Date(Date.UTC(py.getUTCFullYear(), py.getUTCMonth(), py.getUTCDate(), 12, 0, 0));
+  if (py.getTime() >= dia.getTime()) dia.setUTCDate(dia.getUTCDate() + 1); // ya pasó el mediodía: el próximo día
+  while (dia.getUTCDay() === 0 || dia.getUTCDay() === 6) dia.setUTCDate(dia.getUTCDate() + 1); // sábado o domingo: lunes
+  return new Date(dia.getTime() + PY_MS);
 }
+const DIAS = ["domingo", "lunes", "martes", "miércoles", "jueves", "viernes", "sábado"];
+/** "las 12:00 del lunes 07/12" (hora de Paraguay). */
+export function textoHastaRegalo(corte: Date): string {
+  const py = new Date(corte.getTime() - PY_MS);
+  const dd = String(py.getUTCDate()).padStart(2, "0"), mm = String(py.getUTCMonth() + 1).padStart(2, "0");
+  return `las 12:00 del ${DIAS[py.getUTCDay()]} ${dd}/${mm}`;
+}
+/** Texto del regalo de la config, con {hasta} reemplazado por el corte del pedido. */
+export function textoRegaloConCorte(texto: string, base: Date): string {
+  return texto.replaceAll("{hasta}", textoHastaRegalo(corteRegalo(base)));
+}
+
+/**
+ * Al verificar el pago de un pedido del grupo B (OFERTA_REGALO_TRANSF, sin REGALO_INHALADOR todavía, no cancelado):
+ * 'regalo' = pagó antes del corte y el pedido no está preparado ni salió → se suma REGALO_INHALADOR;
+ * 'tarde' = pagó después del corte o ya estaba preparado / con el courier → sin regalo, aviso a administración;
+ * null = no es de la prueba.
+ */
+export function evaluarRegaloPago(
+  p: { tags?: unknown; raw?: unknown; estado_envio?: string | null; courier?: string | null; confirmado_en?: string | null },
+  ahora: Date,
+): "regalo" | "tarde" | null {
+  const t = tagsMayus(p.tags);
+  if (!t.includes(TAG_OFERTA_REGALO_TRANSF) || t.includes(TAG_REGALO_INHALADOR)) return null;
+  if (t.some((x) => x.includes("CANCELADO") || x.startsWith("REEMPLAZADO_POR_"))) return null;
+  const r = esObj(p.raw) ? p.raw : {};
+  if (r.cancelled_at || r.cancelledAt) return null;
+  const fs = String(r.fulfillment_status ?? r.displayFulfillmentStatus ?? "").toLowerCase();
+  if (fs === "fulfilled" || fs === "partial") return "tarde";
+  if (ENVIO_YA_SALIO.has(String(p.estado_envio ?? "").toUpperCase()) || txt(p.courier)) return "tarde"; // ya salió o ya cargado
+  const base = Date.parse(String(p.confirmado_en ?? r.created_at ?? ""));
+  if (Number.isNaN(base)) return "tarde"; // sin fecha no se puede asegurar que llegue antes del despacho
+  return ahora.getTime() <= corteRegalo(new Date(base)).getTime() ? "regalo" : "tarde";
+}
+/** Compatibilidad: ¿se suma el regalo ahora? */
+export const regaloPorPago = (p: Parameters<typeof evaluarRegaloPago>[0], ahora: Date) => evaluarRegaloPago(p, ahora) === "regalo";

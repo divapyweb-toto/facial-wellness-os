@@ -624,16 +624,23 @@ Deno.test("pedidoEnCamino: venta con courier cuenta; sin venta ni preparado, no;
   assertEquals(pedidoEnCamino({ ...base, estado_envio: "ENTREGADO", venta_con_courier: true } as Parameters<typeof pedidoEnCamino>[0]), false);
 });
 
-// 04-12: prueba "transferencia + regalo": al verificar el pago de un pedido del grupo B se suma REGALO_INHALADOR.
-Deno.test("04-12: Recibido de un pedido con OFERTA_REGALO_TRANSF suma REGALO_INHALADOR; sin la oferta o ya preparado, no", async () => {
-  const b = fakesRecibido(pedidoBase({ tags: ["CONFIRMADO", "OFERTA_PAGO_ANTICIPADO", "OFERTA_REGALO_TRANSF"] }));
+// 04-12: prueba "transferencia + regalo": al verificar el pago de un pedido del grupo B antes del corte se suma REGALO_INHALADOR.
+Deno.test("04-12: Recibido de un B antes del corte suma REGALO_INHALADOR; A, preparado o después del corte no (y avisa)", async () => {
+  const conAhora = (f: ReturnType<typeof fakesRecibido>, iso: string) => { f.deps.ahora = () => new Date(iso); return f; };
+  const B = { tags: ["CONFIRMADO", "OFERTA_PAGO_ANTICIPADO", "OFERTA_REGALO_TRANSF"], confirmado_en: "2026-12-09T13:00:00Z" }; // corte 15:00 UTC
+  const b = conAhora(fakesRecibido(pedidoBase(B)), "2026-12-09T14:00:00Z");
   await procesarUpdate(updateFoto(), b.deps);
   assertEquals(b.llamadas, ["pagado:5001", "tags:5001:PAGO_VERIFICADO,PRIORIDAD,PAGADO,REGALO_INHALADOR"]);
   assert(b.tagsGuardados[0].tags.includes("REGALO_INHALADOR"));
-  const a = fakesRecibido(pedidoBase({ tags: ["CONFIRMADO", "OFERTA_PAGO_ANTICIPADO", "OFERTA_REGALO_CONTROL"] }));
+  const a = conAhora(fakesRecibido(pedidoBase({ ...B, tags: ["CONFIRMADO", "OFERTA_PAGO_ANTICIPADO", "OFERTA_REGALO_CONTROL"] })), "2026-12-09T14:00:00Z");
   await procesarUpdate(updateFoto(), a.deps);
   assertEquals(a.llamadas, ["pagado:5001", "tags:5001:PAGO_VERIFICADO,PRIORIDAD,PAGADO"]);
-  const prep = fakesRecibido(pedidoBase({ tags: ["CONFIRMADO", "OFERTA_REGALO_TRANSF"], raw: { fulfillment_status: "fulfilled" } }));
+  assertEquals(a.avisos.filter((x) => x.includes("corte del regalo")).length, 0);
+  const tarde = conAhora(fakesRecibido(pedidoBase(B)), "2026-12-09T16:00:00Z");
+  await procesarUpdate(updateFoto(), tarde.deps);
+  assertEquals(tarde.llamadas, ["pagado:5001", "tags:5001:PAGO_VERIFICADO,PRIORIDAD,PAGADO"]);
+  assert(tarde.avisos.some((x) => x.includes("DESPUÉS del corte del regalo (las 12:00 del miércoles 09/12)")), JSON.stringify(tarde.avisos));
+  const prep = conAhora(fakesRecibido(pedidoBase({ ...B, raw: { fulfillment_status: "fulfilled" } })), "2026-12-09T14:00:00Z");
   await procesarUpdate(updateFoto(), prep.deps);
   assertEquals(prep.llamadas[1], "tags:5001:PAGO_VERIFICADO,PRIORIDAD,PAGADO");
 });

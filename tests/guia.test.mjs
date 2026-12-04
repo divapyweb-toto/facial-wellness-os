@@ -52,4 +52,11 @@ t('sin mapa: la dirección queda igual', () => {
   assert.deepEqual(direccionGuia('Barrio Ejemplo, calle Inventada y Otra'), { texto: 'Barrio Ejemplo, calle Inventada y Otra', mapa: null })
   assert.deepEqual(direccionGuia(''), { texto: '', mapa: null })
 })
+t('04-12: con REGALO_INHALADOR se suma el inhalador de regalo como renglón aparte', () => {
+  assert.equal(contenidoPaquete([{ producto_nombre: 'Raspador de Lengua', cantidad: 2, regaloInhalador: true }]),
+    'Raspador de lengua: 2 unidades + Inhalador de Menta (regalo): 1 unidad')
+  assert.equal(contenidoPaquete([{ producto_nombre: 'Inhalador de menta', cantidad: 1 }], { regaloInhalador: true }),
+    'Inhalador nasal de menta: 1 unidad + Inhalador de Menta (regalo): 1 unidad')
+  assert.equal(contenidoPaquete([{ producto_nombre: 'Raspador de Lengua', cantidad: 2 }]), 'Raspador de lengua: 2 unidades')
+})
 console.log(`${n} pruebas ok`)

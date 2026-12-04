@@ -26,11 +26,11 @@ import {
   textoConDecision,
 } from "../_shared/telegram_formato.ts";
 import type { ResultadoPago } from "../_shared/shopify_pagos.ts";
-import { LIMITE_LEYENDA_TELEGRAM, LIMITE_TEXTO_TELEGRAM } from "../_shared/telegram_formato.ts";
+import { escaparHtml, LIMITE_LEYENDA_TELEGRAM, LIMITE_TEXTO_TELEGRAM } from "../_shared/telegram_formato.ts";
 import type { OpcionesAviso } from "../_shared/telegram_politica.ts";
 import { avisoParaCourier, datosCourierDesdeRaw, textoParaCourier } from "../_shared/texto_courier.ts";
 import { avisarPorCourier, type CanalCourier, claveAvisoCourier } from "../_shared/aviso_courier_wa.ts";
-import { regaloPorPago, TAG_PAGADO, TAG_PRIORIDAD, TAG_REGALO_INHALADOR } from "../_shared/pago_anticipado.ts";
+import { corteRegalo, evaluarRegaloPago, TAG_PAGADO, TAG_PRIORIDAD, TAG_REGALO_INHALADOR, textoHastaRegalo } from "../_shared/pago_anticipado.ts";
 import { decidirMejora, type DepsDecision, type ResultadoDecision } from "../mejora-mensual/aprobacion.ts";
 
 // AccionTelegram (en _shared) cubre los botones genéricos; "pagado" y "es_este" son propios de este webhook.
@@ -94,6 +94,8 @@ export interface PedidoContexto {
   courier?: string | null;
   /** 12-10: teléfono del pedido (shopify_pedidos.telefono). */
   telefono?: string | null;
+  /** 04-12: shopify_pedidos.confirmado_en: base del corte del regalo de la prueba A/B. */
+  confirmado_en?: string | null;
   /**
    * 16-11: la venta VT-<n> ya existe con courier (Lucero/PaP): Despacho bajó la planilla/guía con el monto de ese momento,
    * aunque Shopify todavía no figure preparado. Cuenta como "en camino" para el texto "entregar SIN COBRAR".
@@ -421,9 +423,20 @@ export async function procesarCallback(update: TgUpdate, deps: Dependencias): Pr
       // 12-10: PAGO_VERIFICADO + PRIORIDAD + PAGADO (Despacho lo pone primero y con cobro 0).
       // 04-12: prueba "transferencia + regalo": un pedido del grupo B (OFERTA_REGALO_TRANSF) no preparado ni cancelado suma
       // REGALO_INHALADOR (nota de armado, reserva y descuento de stock en _shared/regalos.ts). Una sola vez.
-      const conRegalo = regaloPorPago(pedido);
+      // 04-12 (Enrique): solo si pagó antes del corte (primer día hábil 12:00 desde la confirmación) y el pedido todavía no
+      // está preparado ni con el courier; si no, sin regalo y aviso a administración para explicarle al cliente.
+      const evalRegalo = evaluarRegaloPago(pedido, deps.ahora());
+      const conRegalo = evalRegalo === "regalo";
       const tagsPago = conRegalo ? [...TAGS_PAGO_RECIBIDO, TAG_REGALO_INHALADOR] : TAGS_PAGO_RECIBIDO;
-      if (conRegalo) notas.push("Pagó por transferencia con la oferta del regalo: se suma 1 Inhalador de menta (REGALO_INHALADOR).");
+      if (conRegalo) notas.push("Pagó por transferencia antes del corte de la oferta: se suma 1 Inhalador de menta de regalo (REGALO_INHALADOR).");
+      if (evalRegalo === "tarde") {
+        const base = Date.parse(String(pedido.confirmado_en ?? (pedido.raw as Record<string, unknown> | null)?.created_at ?? ""));
+        const hasta = Number.isNaN(base) ? "el corte" : textoHastaRegalo(corteRegalo(new Date(base)));
+        const aviso = `🎁 ${escaparHtml(pedido.nombre ?? `#${id}`)} pagó por transferencia DESPUÉS del corte del regalo (${hasta}) o con el pedido ya ` +
+          "preparado: va SIN el Inhalador de regalo. Explicale al cliente.";
+        notas.push("Pagó después del corte del regalo o con el pedido ya preparado: va SIN el Inhalador (se avisó a administración).");
+        await Promise.resolve(deps.avisar?.(aviso, undefined, { tipo: "regalo_fuera_de_plazo", destino: "admin", pedido: pedido.nombre ?? undefined })).catch(() => {});
+      }
       const nombresTags = tagsPago.join(", ");
       try {
         const t = await deps.agregarTagsShopify(id, tagsPago);

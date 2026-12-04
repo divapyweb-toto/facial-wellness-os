@@ -48,6 +48,12 @@ try {
     assert.equal(mix.length, 1)
     assert.equal(producto(mix[0]), 'Botella Flexible: 1 unidad + Inhalador nasal de menta: 2 unidades')
   })
+  ok('04-12: pedido con REGALO_INHALADOR → la planilla del courier suma el inhalador de regalo', () => {
+    const [p] = D.colapsarPorReferencia(D.mapearGrupoAPedidos([fila('#9110', { Tags: 'CONFIRMADO, OFERTA_REGALO_TRANSF, PAGO_VERIFICADO, REGALO_INHALADOR', 'Lineitem quantity': '2' })]))
+    assert.equal(producto(p), 'Raspador de lengua: 2 unidades + Inhalador de Menta (regalo): 1 unidad')
+    const [q] = D.colapsarPorReferencia(D.mapearGrupoAPedidos([fila('#9111', { 'Lineitem quantity': '2' })]))
+    assert.equal(producto(q), 'Raspador de lengua: 2 unidades')
+  })
   ok('referencia: la toma de la nota del pedido (Notes) como la escribe el bot', () => {
     const [p] = D.mapearGrupoAPedidos([fila('#9105', { 'Shipping Address2': 'Esquina Inventada', Notes: 'Pedido creado por el vendedor con IA (WhatsApp).\nCalle: Calle Inventada 123\nReferencia: Esquina Inventada' })])
     assert.equal(p.referencia_dir, 'Esquina Inventada')

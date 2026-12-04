@@ -23,8 +23,9 @@ const cantidadDe = (c) => {
   return Number.isFinite(n) && n > 0 ? n : 1
 }
 
-/** Renglones del paquete, sumados por producto y en el orden en que aparecen: [{ producto, cantidad, unidad }]. */
-export function renglonesPaquete(items) {
+/** Renglones del paquete, sumados por producto y en el orden en que aparecen: [{ producto, cantidad, unidad }].
+ *  04-12: con `regaloInhalador` (etiqueta REGALO_INHALADOR del pedido) se suma "Inhalador de Menta (regalo): 1 unidad". */
+export function renglonesPaquete(items, opciones = {}) {
   const orden = []
   const porClave = new Map()
   for (const it of items || []) {
@@ -33,17 +34,20 @@ export function renglonesPaquete(items) {
     if (!porClave.has(clave)) { porClave.set(clave, { fam, nombre: clave, cantidad: 0 }); orden.push(clave) }
     porClave.get(clave).cantidad += cantidadDe(it?.cantidad)
   }
-  return orden.map((k) => {
+  const renglones = orden.map((k) => {
     const r = porClave.get(k)
     const f = r.fam ? FAMILIAS[r.fam] : null
     const unidad = f ? (r.cantidad === 1 ? f.uno : f.varios) : (r.cantidad === 1 ? 'unidad' : 'unidades')
     return { producto: f ? f.nombre : r.nombre, cantidad: r.cantidad, unidad }
   })
+  const regalo = opciones.regaloInhalador ?? (items || []).some(it => it?.regaloInhalador)
+  if (regalo) renglones.push({ producto: 'Inhalador de Menta (regalo)', cantidad: 1, unidad: 'unidad' })
+  return renglones
 }
 
 /** "Inhalador nasal de menta: 3 unidades + Parches bucales: 1 paquete (30 u)". */
-export function contenidoPaquete(items) {
-  return renglonesPaquete(items).map((r) => `${r.producto}: ${r.cantidad} ${r.unidad}`).join(' + ')
+export function contenidoPaquete(items, opciones = {}) {
+  return renglonesPaquete(items, opciones).map((r) => `${r.producto}: ${r.cantidad} ${r.unidad}`).join(' + ')
 }
 
 const COORDS = '(-?\\d{1,2}\\.\\d{3,})\\s*,\\s*(-?\\d{1,3}\\.\\d{3,})'

@@ -84,21 +84,39 @@ Deno.test("29-10 pagadoCompleto: tags de pago sin saldo pendiente; Shopify paid 
 });
 
 // 04-12: prueba A/B "transferencia + regalo". Datos inventados.
-import { grupoRegaloAB as _grupo, leerConfigRegaloAB as _leerRab, regaloABCorre as _corre, regaloPorPago as _regaloPago } from "./pago_anticipado.ts";
+import { corteRegalo as _corte, evaluarRegaloPago as _evalRegalo, grupoRegaloAB as _grupo, leerConfigRegaloAB as _leerRab, regaloABCorre as _corre, textoHastaRegalo as _hasta, textoRegaloConCorte as _conCorte } from "./pago_anticipado.ts";
 Deno.test("04-12 regalo_ab: grupo par/impar, fecha y stock mínimo", () => {
   assertEquals([_grupo("#1342"), _grupo("#1343"), _grupo(""), _grupo(null)], ["B", "A", null, null]);
   const c = _leerRab({ requerido: {}, regalo_ab: { activo: true, desde: "2026-12-09", texto: "🎁", stock_min: 50 } });
   assertEquals([_corre(c, "2026-12-08", 200), _corre(c, "2026-12-09", 200), _corre(c, "2026-12-09", 50), _corre(c, "2026-12-09", null)], [false, true, false, false]);
-  assertEquals(_leerRab({ regalo_ab: { activo: true, desde: "9/12", texto: "🎁" } }).activo, false); // fecha inválida = apagado
+  assertEquals(_leerRab({ regalo_ab: { activo: true, desde: "9/12", texto: "🎁" } }).activo, false);
   assertEquals(_leerRab(null).activo, false);
 });
-Deno.test("04-12 regalo_ab: regalo al pagar solo grupo B, sin regalo previo, no preparado, no salido, no cancelado", () => {
-  const B = ["CONFIRMADO", "OFERTA_REGALO_TRANSF"];
-  assertEquals(_regaloPago({ tags: B }), true);
-  assertEquals(_regaloPago({ tags: ["CONFIRMADO", "OFERTA_REGALO_CONTROL"] }), false);
-  assertEquals(_regaloPago({ tags: [...B, "REGALO_INHALADOR"] }), false);
-  assertEquals(_regaloPago({ tags: B, raw: { fulfillment_status: "fulfilled" } }), false);
-  assertEquals(_regaloPago({ tags: B, estado_envio: "DESPACHADO" }), false);
-  assertEquals(_regaloPago({ tags: B, raw: { cancelled_at: "2026-12-09T10:00:00Z" } }), false);
-  assertEquals(_regaloPago({ tags: [...B, "REEMPLAZADO_POR_#9"] }), false);
+Deno.test("04-12 regalo_ab: corte = primer día hábil a las 12:00 de Paraguay desde la confirmación", () => {
+  // miércoles 09-12 10:00 PY (13:00 UTC) → ese mismo día 12:00 PY (15:00 UTC)
+  assertEquals(_corte(new Date("2026-12-09T13:00:00Z")).toISOString(), "2026-12-09T15:00:00.000Z");
+  // miércoles 13:00 PY → jueves 12:00
+  assertEquals(_corte(new Date("2026-12-09T16:00:00Z")).toISOString(), "2026-12-10T15:00:00.000Z");
+  // viernes 15:00 PY y sábado → lunes 12:00
+  assertEquals(_corte(new Date("2026-12-11T18:00:00Z")).toISOString(), "2026-12-14T15:00:00.000Z");
+  assertEquals(_corte(new Date("2026-12-12T13:00:00Z")).toISOString(), "2026-12-14T15:00:00.000Z");
+  // viernes 23:30 PY (sábado 02:30 UTC) → lunes
+  assertEquals(_corte(new Date("2026-12-12T02:30:00Z")).toISOString(), "2026-12-14T15:00:00.000Z");
+  assertEquals(_hasta(new Date("2026-12-14T15:00:00Z")), "las 12:00 del lunes 14/12");
+  assertEquals(_conCorte("🎁 Si lo pagás por transferencia antes de {hasta}, te regalamos un Inhalador.", new Date("2026-12-11T18:00:00Z")),
+    "🎁 Si lo pagás por transferencia antes de las 12:00 del lunes 14/12, te regalamos un Inhalador.");
+});
+Deno.test("04-12 regalo_ab: al pagar → regalo antes del corte; tarde después, preparado o con courier; nada si no es B", () => {
+  const B = { tags: ["CONFIRMADO", "OFERTA_REGALO_TRANSF"], confirmado_en: "2026-12-09T13:00:00Z" }; // corte 09-12 15:00 UTC
+  const antes = new Date("2026-12-09T14:30:00Z"), despues = new Date("2026-12-09T15:30:00Z");
+  assertEquals(_evalRegalo(B, antes), "regalo");
+  assertEquals(_evalRegalo(B, despues), "tarde");
+  assertEquals(_evalRegalo({ ...B, raw: { fulfillment_status: "fulfilled" } }, antes), "tarde");
+  assertEquals(_evalRegalo({ ...B, estado_envio: "DESPACHADO" }, antes), "tarde");
+  assertEquals(_evalRegalo({ ...B, courier: "lucero" }, antes), "tarde");
+  assertEquals(_evalRegalo({ ...B, confirmado_en: null }, antes), "tarde"); // sin fecha no se asegura
+  assertEquals(_evalRegalo({ ...B, tags: ["CONFIRMADO", "OFERTA_REGALO_CONTROL"] }, antes), null);
+  assertEquals(_evalRegalo({ ...B, tags: [...B.tags, "REGALO_INHALADOR"] }, antes), null);
+  assertEquals(_evalRegalo({ ...B, raw: { cancelled_at: "2026-12-09T14:00:00Z" } }, antes), null);
+  assertEquals(_evalRegalo({ ...B, tags: [...B.tags, "REEMPLAZADO_POR_#9"] }, antes), null);
 });
