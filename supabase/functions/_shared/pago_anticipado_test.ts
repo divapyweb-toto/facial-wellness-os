@@ -82,3 +82,23 @@ Deno.test("29-10 pagadoCompleto: tags de pago sin saldo pendiente; Shopify paid 
   assertEquals(medioPagoAnticipado({ tags: ["PAGADO", "PAGO_VERIFICADO"] }), "transferencia");
   assert(medioPagoAnticipado({ tags: ["PAGADO"] }).includes("sin registrar"));
 });
+
+// 04-12: prueba A/B "transferencia + regalo". Datos inventados.
+import { grupoRegaloAB as _grupo, leerConfigRegaloAB as _leerRab, regaloABCorre as _corre, regaloPorPago as _regaloPago } from "./pago_anticipado.ts";
+Deno.test("04-12 regalo_ab: grupo par/impar, fecha y stock mínimo", () => {
+  assertEquals([_grupo("#1342"), _grupo("#1343"), _grupo(""), _grupo(null)], ["B", "A", null, null]);
+  const c = _leerRab({ requerido: {}, regalo_ab: { activo: true, desde: "2026-12-09", texto: "🎁", stock_min: 50 } });
+  assertEquals([_corre(c, "2026-12-08", 200), _corre(c, "2026-12-09", 200), _corre(c, "2026-12-09", 50), _corre(c, "2026-12-09", null)], [false, true, false, false]);
+  assertEquals(_leerRab({ regalo_ab: { activo: true, desde: "9/12", texto: "🎁" } }).activo, false); // fecha inválida = apagado
+  assertEquals(_leerRab(null).activo, false);
+});
+Deno.test("04-12 regalo_ab: regalo al pagar solo grupo B, sin regalo previo, no preparado, no salido, no cancelado", () => {
+  const B = ["CONFIRMADO", "OFERTA_REGALO_TRANSF"];
+  assertEquals(_regaloPago({ tags: B }), true);
+  assertEquals(_regaloPago({ tags: ["CONFIRMADO", "OFERTA_REGALO_CONTROL"] }), false);
+  assertEquals(_regaloPago({ tags: [...B, "REGALO_INHALADOR"] }), false);
+  assertEquals(_regaloPago({ tags: B, raw: { fulfillment_status: "fulfilled" } }), false);
+  assertEquals(_regaloPago({ tags: B, estado_envio: "DESPACHADO" }), false);
+  assertEquals(_regaloPago({ tags: B, raw: { cancelled_at: "2026-12-09T10:00:00Z" } }), false);
+  assertEquals(_regaloPago({ tags: [...B, "REEMPLAZADO_POR_#9"] }), false);
+});

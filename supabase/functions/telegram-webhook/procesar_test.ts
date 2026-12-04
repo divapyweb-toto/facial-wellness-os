@@ -623,3 +623,17 @@ Deno.test("pedidoEnCamino: venta con courier cuenta; sin venta ni preparado, no;
   assertEquals(pedidoEnCamino({ ...base, venta_con_courier: true } as Parameters<typeof pedidoEnCamino>[0]), true);
   assertEquals(pedidoEnCamino({ ...base, estado_envio: "ENTREGADO", venta_con_courier: true } as Parameters<typeof pedidoEnCamino>[0]), false);
 });
+
+// 04-12: prueba "transferencia + regalo": al verificar el pago de un pedido del grupo B se suma REGALO_INHALADOR.
+Deno.test("04-12: Recibido de un pedido con OFERTA_REGALO_TRANSF suma REGALO_INHALADOR; sin la oferta o ya preparado, no", async () => {
+  const b = fakesRecibido(pedidoBase({ tags: ["CONFIRMADO", "OFERTA_PAGO_ANTICIPADO", "OFERTA_REGALO_TRANSF"] }));
+  await procesarUpdate(updateFoto(), b.deps);
+  assertEquals(b.llamadas, ["pagado:5001", "tags:5001:PAGO_VERIFICADO,PRIORIDAD,PAGADO,REGALO_INHALADOR"]);
+  assert(b.tagsGuardados[0].tags.includes("REGALO_INHALADOR"));
+  const a = fakesRecibido(pedidoBase({ tags: ["CONFIRMADO", "OFERTA_PAGO_ANTICIPADO", "OFERTA_REGALO_CONTROL"] }));
+  await procesarUpdate(updateFoto(), a.deps);
+  assertEquals(a.llamadas, ["pagado:5001", "tags:5001:PAGO_VERIFICADO,PRIORIDAD,PAGADO"]);
+  const prep = fakesRecibido(pedidoBase({ tags: ["CONFIRMADO", "OFERTA_REGALO_TRANSF"], raw: { fulfillment_status: "fulfilled" } }));
+  await procesarUpdate(updateFoto(), prep.deps);
+  assertEquals(prep.llamadas[1], "tags:5001:PAGO_VERIFICADO,PRIORIDAD,PAGADO");
+});

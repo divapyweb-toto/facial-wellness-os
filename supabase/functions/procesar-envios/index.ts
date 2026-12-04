@@ -139,15 +139,23 @@ const deps = (cfg: Deps["cfg"]): Deps => ({
   seguimientoConFactura: (orderId, variables) => envioSeguimientoParaPedido(orderId, variables),
   // 12-10: salió la oferta de pago con prioridad → tag OFERTA_PAGO_ANTICIPADO en Shopify y en la base (lo lee
   // wa-webhook para reconocer el comprobante). La base se marca aunque Shopify falle; el error vuelve para avisar.
-  marcarOfertaPrioridad: async (id) => {
-    const r = await agregarTags(orderGid(id), [TAG_OFERTA_PAGO]);
+  marcarOfertaPrioridad: async (id, etiquetasExtra = []) => {
+    // 04-12: + la etiqueta del grupo de la prueba regalo_ab (OFERTA_REGALO_TRANSF / OFERTA_REGALO_CONTROL) si corre.
+    const nuevas = [TAG_OFERTA_PAGO, ...etiquetasExtra];
+    const r = await agregarTags(orderGid(id), nuevas);
     const { data, error: e1 } = await db().from("shopify_pedidos").select("tags").eq("shopify_order_id", id).maybeSingle();
     if (e1) return { ok: false, error: `shopify_pedidos: ${e1.message}` };
     const tags = new Set<string>((data?.tags as string[] | null) ?? []);
-    tags.add(TAG_OFERTA_PAGO);
+    for (const t of nuevas) tags.add(t);
     const { error: e2 } = await db().from("shopify_pedidos").update({ tags: [...tags] }).eq("shopify_order_id", id);
     if (e2) return { ok: false, error: `shopify_pedidos: ${e2.message}` };
     return r.ok ? { ok: true } : { ok: false, error: `Shopify: ${r.error}` };
+  },
+  // 04-12: stock del inhalador en Voltra OS (productos activos de la familia inhalador) para la prueba regalo_ab.
+  stockInhalador: async () => {
+    const { data, error } = await db().from("productos").select("nombre,stock_actual").eq("activo", true).ilike("nombre", "%inhalador%");
+    if (error || !data?.length) return null;
+    return (data as { stock_actual: number | null }[]).reduce((s, p) => s + (Number(p.stock_actual) || 0), 0);
   },
   // 05-11: pago anticipado obligatorio. Teléfono del cliente de WhatsApp + los del pedido (no el wa_user_id: no es un
   // teléfono). Sin el pedido actual.

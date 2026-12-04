@@ -210,3 +210,49 @@ export function exigePagoRequerido(cfg: CfgPagoRequerido, devoluciones: number |
   if (motivoSinPagoRequerido(p) || !montoGs(p.total)) return false;
   return devoluciones >= cfg.min_devoluciones;
 }
+
+// ─── 04-12 (Enrique aprobó en WhatsApp API "Sí, armala"): prueba A/B "transferencia + regalo" desde el 09-12 ───
+// config_wa.pago_anticipado.regalo_ab = { activo, desde: "YYYY-MM-DD", texto, stock_min }. Grupo por número de pedido de
+// Shopify: par = B (la oferta de prioridad suma el texto del regalo), impar = A (control, oferta igual que siempre). Solo
+// mientras está activo, desde la fecha y con stock del inhalador > stock_min. Al verificar el pago de un B no preparado ni
+// cancelado se agrega REGALO_INHALADOR (nota de armado, reserva y descuento de stock en _shared/regalos.ts).
+export const TAG_OFERTA_REGALO_TRANSF = "OFERTA_REGALO_TRANSF";
+export const TAG_OFERTA_REGALO_CONTROL = "OFERTA_REGALO_CONTROL";
+export const TAG_REGALO_INHALADOR = "REGALO_INHALADOR";
+export interface CfgRegaloAB { activo: boolean; desde: string | null; texto: string | null; stockMin: number }
+export const REGALO_AB_APAGADO: CfgRegaloAB = { activo: false, desde: null, texto: null, stockMin: 50 };
+
+/** config_wa.pago_anticipado (objeto completo) → regalo_ab. Sin fecha válida o sin texto = apagado. */
+export function leerConfigRegaloAB(valorPagoAnticipado: unknown): CfgRegaloAB {
+  const v = esObj(valorPagoAnticipado) && esObj(valorPagoAnticipado.regalo_ab) ? valorPagoAnticipado.regalo_ab : null;
+  if (!v) return REGALO_AB_APAGADO;
+  const desde = txt(v.desde);
+  const texto = txt(v.texto);
+  const stockMin = typeof v.stock_min === "number" && v.stock_min >= 0 ? v.stock_min : 50;
+  return { activo: v.activo === true && !!texto && !!desde && /^\d{4}-\d{2}-\d{2}$/.test(desde), desde, texto, stockMin };
+}
+
+/** '#1342' → 'B' (par), '#1343' → 'A' (impar). null sin número. */
+export function grupoRegaloAB(nombre: string | null | undefined): "A" | "B" | null {
+  const m = /(\d+)\s*$/.exec(String(nombre ?? ""));
+  if (!m) return null;
+  return Number(m[1]) % 2 === 0 ? "B" : "A";
+}
+
+/** ¿La prueba corre hoy? `hoy` = día de Paraguay (YYYY-MM-DD); `stock` = stock del inhalador en Voltra OS. */
+export function regaloABCorre(cfg: CfgRegaloAB, hoy: string, stock: number | null | undefined): boolean {
+  return cfg.activo && !!cfg.desde && hoy >= cfg.desde && typeof stock === "number" && stock > cfg.stockMin;
+}
+
+/** Al verificar el pago: ¿se suma REGALO_INHALADOR? Grupo B con la oferta, sin regalo todavía, no preparado ni cancelado. */
+export function regaloPorPago(p: { tags?: unknown; raw?: unknown; estado_envio?: string | null }): boolean {
+  const t = tagsMayus(p.tags);
+  if (!t.includes(TAG_OFERTA_REGALO_TRANSF) || t.includes(TAG_REGALO_INHALADOR)) return false;
+  if (t.some((x) => x.includes("CANCELADO") || x.startsWith("REEMPLAZADO_POR_"))) return false;
+  const r = esObj(p.raw) ? p.raw : {};
+  if (r.cancelled_at || r.cancelledAt) return false;
+  const fs = String(r.fulfillment_status ?? r.displayFulfillmentStatus ?? "").toLowerCase();
+  if (fs === "fulfilled" || fs === "partial") return false;
+  if (ENVIO_YA_SALIO.has(String(p.estado_envio ?? "").toUpperCase())) return false; // ya salió con el courier
+  return true;
+}

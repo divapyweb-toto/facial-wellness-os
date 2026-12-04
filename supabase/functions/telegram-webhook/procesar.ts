@@ -30,7 +30,7 @@ import { LIMITE_LEYENDA_TELEGRAM, LIMITE_TEXTO_TELEGRAM } from "../_shared/teleg
 import type { OpcionesAviso } from "../_shared/telegram_politica.ts";
 import { avisoParaCourier, datosCourierDesdeRaw, textoParaCourier } from "../_shared/texto_courier.ts";
 import { avisarPorCourier, type CanalCourier, claveAvisoCourier } from "../_shared/aviso_courier_wa.ts";
-import { TAG_PAGADO, TAG_PRIORIDAD } from "../_shared/pago_anticipado.ts";
+import { regaloPorPago, TAG_PAGADO, TAG_PRIORIDAD, TAG_REGALO_INHALADOR } from "../_shared/pago_anticipado.ts";
 import { decidirMejora, type DepsDecision, type ResultadoDecision } from "../mejora-mensual/aprobacion.ts";
 
 // AccionTelegram (en _shared) cubre los botones genéricos; "pagado" y "es_este" son propios de este webhook.
@@ -419,15 +419,20 @@ export async function procesarCallback(update: TgUpdate, deps: Dependencias): Pr
       if (accion === "es_este" && cb.ref) notas.push(`Transferencia ${cb.ref} asociada a ${pedido.nombre ?? `#${id}`}.`);
       // Desde acá Shopify ya está pagado: un error no libera el candado; se anota y se sigue.
       // 12-10: PAGO_VERIFICADO + PRIORIDAD + PAGADO (Despacho lo pone primero y con cobro 0).
-      const nombresTags = TAGS_PAGO_RECIBIDO.join(", ");
+      // 04-12: prueba "transferencia + regalo": un pedido del grupo B (OFERTA_REGALO_TRANSF) no preparado ni cancelado suma
+      // REGALO_INHALADOR (nota de armado, reserva y descuento de stock en _shared/regalos.ts). Una sola vez.
+      const conRegalo = regaloPorPago(pedido);
+      const tagsPago = conRegalo ? [...TAGS_PAGO_RECIBIDO, TAG_REGALO_INHALADOR] : TAGS_PAGO_RECIBIDO;
+      if (conRegalo) notas.push("Pagó por transferencia con la oferta del regalo: se suma 1 Inhalador de menta (REGALO_INHALADOR).");
+      const nombresTags = tagsPago.join(", ");
       try {
-        const t = await deps.agregarTagsShopify(id, TAGS_PAGO_RECIBIDO);
+        const t = await deps.agregarTagsShopify(id, tagsPago);
         if (!t.ok) notas.push(`No se agregaron los tags ${nombresTags} en Shopify (${t.error ?? "error"}).`);
       } catch (e) {
         notas.push(`No se agregaron los tags ${nombresTags} en Shopify (${e instanceof Error ? e.message : e}).`);
       }
       try {
-        const tags = [...(pedido.tags ?? []), ...TAGS_PAGO_RECIBIDO].filter((t, i, a) => a.indexOf(t) === i);
+        const tags = [...(pedido.tags ?? []), ...tagsPago].filter((t, i, a) => a.indexOf(t) === i);
         await deps.guardarTagsPedido(id, tags);
       } catch (e) {
         notas.push(`Falló "guardar tags en Voltra OS" (${e instanceof Error ? e.message : e}); revisalo.`);

@@ -178,3 +178,52 @@ Deno.test("28-10 (#1027): pago parcial (SALDO_PENDIENTE / PAGO_PARCIAL) → no s
   const pag = decidir(ruta, ctx({ tags: ["CONFIRMADO", "PAGADO", "PAGO_VERIFICADO"] }, { ultimaEntrada: ABIERTA }), cfg(), AHORA, horario);
   assert(pag.accion === "texto" || pag.accion === "botones");
 });
+
+// ─── 04-12: prueba A/B "transferencia + regalo" ───
+const RAB = { activo: true, desde: "2026-10-12", texto: "🎁 Y si lo pagás por transferencia, te regalamos un Inhalador de Menta en el mismo paquete.", stockMin: 50 };
+Deno.test("04-12 regalo_ab: B (pedido par) suma el texto y OFERTA_REGALO_TRANSF; A (impar) igual que siempre con OFERTA_REGALO_CONTROL", () => {
+  const b = decidir(prio({ shopify_order_id: 1002, clave_unica: "prio:1002" }), ctx({ shopify_order_id: 1002, nombre: "#1002" }, { ultimaEntrada: ABIERTA, stockInhalador: 200 }), cfg({ regaloAB: RAB }), AHORA, horario);
+  assert(b.accion === "texto");
+  assert(b.texto.endsWith(RAB.texto));
+  assertEquals(b.etiquetas, ["OFERTA_REGALO_TRANSF"]);
+  const a = decidir(prio(), ctx({}, { ultimaEntrada: ABIERTA, stockInhalador: 200 }), cfg({ regaloAB: RAB }), AHORA, horario);
+  assert(a.accion === "texto");
+  assertFalse(a.texto.includes("Inhalador"));
+  assertEquals(a.etiquetas, ["OFERTA_REGALO_CONTROL"]);
+});
+Deno.test("04-12 regalo_ab: apagada, antes de la fecha o con stock ≤ mínimo → oferta de siempre sin etiqueta", () => {
+  const c = (rab: typeof RAB, stock: number | null) =>
+    decidir(prio({ shopify_order_id: 1002 }), ctx({ shopify_order_id: 1002, nombre: "#1002" }, { ultimaEntrada: ABIERTA, stockInhalador: stock }), cfg({ regaloAB: rab }), AHORA, horario);
+  for (const [rab, stock] of [[{ ...RAB, activo: false }, 200], [{ ...RAB, desde: "2026-12-09" }, 200], [RAB, 50], [RAB, null]] as const) {
+    const d = c(rab, stock);
+    assert(d.accion === "texto");
+    assertEquals(d.etiquetas, undefined);
+    assertFalse(d.texto.includes("Inhalador"));
+  }
+});
+Deno.test("04-12 regalo_ab: al salir, la etiqueta del grupo va junto con OFERTA_PAGO_ANTICIPADO", async () => {
+  const marcas: unknown[] = [];
+  const e = prio({ shopify_order_id: 1002, clave_unica: "prio:1002" });
+  const d = {
+    cfg: cfg({ regaloAB: RAB }), ahora: () => AHORA, horario,
+    reclamar: () => Promise.resolve([e]),
+    retenerPedido: () => Promise.resolve({ ok: true }),
+    cancelarPedidoSinRespuesta: () => Promise.resolve({ ok: true }),
+    contexto: () => Promise.resolve(ctx({ shopify_order_id: 1002, nombre: "#1002" }, { ultimaEntrada: ABIERTA })),
+    stockInhalador: () => Promise.resolve(120),
+    enviarTexto: () => Promise.resolve({ ok: true, wa_message_id: "w1" }),
+    enviarPlantilla: () => Promise.resolve({ ok: true, wa_message_id: "w1" }),
+    enviarBotones: () => Promise.resolve({ ok: true, wa_message_id: "w1" }),
+    actualizarEnvio: () => Promise.resolve(),
+    marcarOfertaPrioridad: (id: number, extra?: string[]) => (marcas.push([id, extra]), Promise.resolve({ ok: true })),
+    avisar: () => Promise.resolve({ ok: true }),
+    escapar: (s: unknown) => String(s),
+  } as unknown as Deps;
+  await procesarLote(d);
+  assertEquals(marcas, [[1002, ["OFERTA_REGALO_TRANSF"]]]);
+});
+Deno.test("04-12 regalo_ab: configDesdeFilas lee config_wa.pago_anticipado.regalo_ab", () => {
+  const c = configDesdeFilas([{ clave: "pago_anticipado", valor: { regalo_ab: { activo: true, desde: "2026-12-09", texto: "🎁 regalo", stock_min: 50 } } }]);
+  assertEquals(c.regaloAB, { activo: true, desde: "2026-12-09", texto: "🎁 regalo", stockMin: 50 });
+  assertEquals(configDesdeFilas([]).regaloAB.activo, false);
+});

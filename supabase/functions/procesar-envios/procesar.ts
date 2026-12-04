@@ -35,6 +35,13 @@ import {
   CLAVE_CONFIG_PAGO_ANTICIPADO,
   CLAVE_CONFIG_PRIORIDAD,
   type CfgPagoPrioridad,
+  type CfgRegaloAB,
+  grupoRegaloAB,
+  leerConfigRegaloAB,
+  REGALO_AB_APAGADO,
+  regaloABCorre,
+  TAG_OFERTA_REGALO_CONTROL,
+  TAG_OFERTA_REGALO_TRANSF,
   type CfgPagoRequerido,
   exigePagoRequerido,
   leerConfigPagoPrioridad,
@@ -99,6 +106,8 @@ export interface Contexto {
   conversacionId: string | null;
   /** 05-11: pedidos anteriores devueltos / no entregados del cliente (solo para prio:, con el pago obligatorio prendido). */
   devolucionesPrevias?: number | null;
+  /** 04-12: stock del inhalador en Voltra OS (solo para prio:, con la prueba regalo_ab prendida). */
+  stockInhalador?: number | null;
 }
 
 export interface Config {
@@ -118,6 +127,8 @@ export interface Config {
   facturaActiva: boolean;
   /** 12-10: config_wa.pago_prioridad (activo + alias; el alias vive solo en la base). */
   pagoPrioridad: CfgPagoPrioridad;
+  /** 04-12: prueba A/B "transferencia + regalo" (config_wa.pago_anticipado.regalo_ab). */
+  regaloAB: CfgRegaloAB;
   /** 05-11: config_wa.pago_anticipado.requerido (pago obligatorio con devoluciones previas). */
   pagoRequerido: CfgPagoRequerido;
 }
@@ -134,6 +145,7 @@ export const CONFIG_DEFECTO: Config = {
   reintento131049H: 24,
   facturaActiva: false,
   pagoPrioridad: { activo: false, alias: null, titular: "Voltra E.A.S." },
+  regaloAB: REGALO_AB_APAGADO,
   pagoRequerido: { activo: false, min_devoluciones: 1 },
 };
 
@@ -538,7 +550,7 @@ export function rellenarTexto(plantillaTexto: string, valores: string[]): string
 
 export type Decision =
   | { accion: "plantilla"; to: string; nombre: string; idioma: string; componentes: unknown[]; valores?: string[]; /** 06-11: pago obligatorio con la ventana cerrada. */ pagoRequerido?: { devoluciones: number } }
-  | { accion: "texto"; to: string; texto: string; /** 05-11: es el pago obligatorio (prio:). */ pagoRequerido?: { devoluciones: number } }
+  | { accion: "texto"; to: string; texto: string; /** 05-11: es el pago obligatorio (prio:). */ pagoRequerido?: { devoluciones: number }; /** 04-12: etiquetas extra si sale (prueba regalo_ab). */ etiquetas?: string[] }
   | { accion: "botones"; to: string; texto: string; botones: { id: string; titulo: string }[] }
   | { accion: "reprogramar"; enviar_desde: Date; motivo: string }
   | { accion: "cancelar"; motivo: string }
@@ -812,6 +824,14 @@ function decidirOfertaPrioridad(ctx: Contexto, cfg: Config, ahora: Date, horario
     const texto = textoPagoRequerido(pp, { pedido: ctx.pedido.nombre ?? `#${ctx.pedido.shopify_order_id}`, total: montoGs(ctx.pedido.total)! });
     return { accion: "texto", to, texto, pagoRequerido: { devoluciones: n } };
   }
+  // 04-12: prueba A/B "transferencia + regalo": B (pedido par) suma el texto del regalo; A (impar) sale igual. Las dos
+  // llevan su etiqueta para medir. Sin prueba (apagada, antes de la fecha o con poco stock) sale como siempre, sin etiqueta.
+  const rab = cfg.regaloAB;
+  if (regaloABCorre(rab, fechaLocal(ahora), ctx.stockInhalador)) {
+    const grupo = grupoRegaloAB(ctx.pedido.nombre ?? String(ctx.pedido.shopify_order_id));
+    if (grupo === "B") return { accion: "texto", to, texto: `${textoOfertaPrioridad(pp)}\n${rab.texto}`, etiquetas: [TAG_OFERTA_REGALO_TRANSF] };
+    if (grupo === "A") return { accion: "texto", to, texto: textoOfertaPrioridad(pp), etiquetas: [TAG_OFERTA_REGALO_CONTROL] };
+  }
   return { accion: "texto", to, texto: textoOfertaPrioridad(pp) };
 }
 
@@ -896,9 +916,11 @@ export interface Deps {
   /** 10-10: insert en envios_programados (on conflict clave_unica do nothing). Lo usa la cancelación para el cmsg. */
   programarEnvio?(fila: FilaNueva): Promise<void>;
   /** 12-10: salió la oferta de pago con prioridad → tag OFERTA_PAGO_ANTICIPADO en Shopify y en shopify_pedidos. */
-  marcarOfertaPrioridad?(orderId: number): Promise<Resultado>;
+  marcarOfertaPrioridad?(orderId: number, etiquetasExtra?: string[]): Promise<Resultado>;
   /** 05-11: devoluciones previas del cliente (Voltra + FW, sin el pedido actual). Sin esto no se exige el pago. */
   devolucionesPrevias?(e: Envio, ctx: Contexto): Promise<number>;
+  /** 04-12: stock del inhalador en Voltra OS (prueba regalo_ab). null si no se pudo leer (la prueba no corre). */
+  stockInhalador?(): Promise<number | null>;
   /**
    * 05-11: salió el pago obligatorio → candado eventos_crudos auto_pago_requerido:<id> (48 h) + tags
    * PAGO_ANTICIPADO_REQUERIDO y OFERTA_PAGO_ANTICIPADO (Shopify y shopify_pedidos). Sin esto no se exige el pago.
@@ -972,6 +994,11 @@ async function procesarUno(e: Envio, d: Deps, r: Resumen): Promise<void> {
       console.error("pago anticipado obligatorio: no pude contar devoluciones:", err instanceof Error ? err.message : err);
       return null;
     });
+    dec = decidir(e, ctx, d.cfg, ahora, d.horario);
+  }
+  // 04-12: prueba regalo_ab prendida y la oferta opcional va a salir → se lee el stock del inhalador y se vuelve a decidir.
+  if (esPrio && dec.accion === "texto" && !dec.pagoRequerido && d.cfg.regaloAB.activo && d.stockInhalador) {
+    ctx.stockInhalador = await d.stockInhalador().catch(() => null);
     dec = decidir(e, ctx, d.cfg, ahora, d.horario);
   }
   const pedidoTxt = d.escapar(ctx.pedido?.nombre ?? `#${e.shopify_order_id ?? "?"}`);
@@ -1101,7 +1128,9 @@ async function procesarUno(e: Envio, d: Deps, r: Resumen): Promise<void> {
           return;
         }
         if (d.marcarOfertaPrioridad) {
-          const t = await d.marcarOfertaPrioridad(e.shopify_order_id)
+          // 04-12: la etiqueta del grupo de la prueba solo si salió la oferta opcional (no el pago obligatorio).
+          const extra = dec.accion === "texto" && !requerido ? dec.etiquetas ?? [] : [];
+          const t = await d.marcarOfertaPrioridad(e.shopify_order_id, extra)
             .catch((err) => ({ ok: false, error: err instanceof Error ? err.message : String(err) }));
           if (!t.ok) {
             await d.avisar(
@@ -1226,6 +1255,8 @@ export function configDesdeFilas(filas: { clave: string; valor: unknown }[]): Co
   cfg.pagoPrioridad = leerConfigPagoPrioridad(m.get(CLAVE_CONFIG_PRIORIDAD));
   // 05-11: pago anticipado obligatorio con devoluciones previas (config_wa.pago_anticipado.requerido).
   cfg.pagoRequerido = leerConfigPagoRequerido(m.get(CLAVE_CONFIG_PAGO_ANTICIPADO));
+  // 04-12: prueba A/B "transferencia + regalo" (misma fila de config_wa, clave regalo_ab).
+  cfg.regaloAB = leerConfigRegaloAB(m.get(CLAVE_CONFIG_PAGO_ANTICIPADO));
   if (Array.isArray(pe.esperas_min) && pe.esperas_min.every((x) => typeof x === "number")) {
     cfg.esperasMin = pe.esperas_min as number[];
   }
