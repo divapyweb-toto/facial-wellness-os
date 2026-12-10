@@ -327,6 +327,7 @@ function mapearGrupoAPedidos(grupoRows) {
     faltanDatosTag: tagsTxt.includes('faltan_datos'),
     sinCoberturaTag: /(^|[\s,])sin_cobertura($|[\s,])/.test(tagsTxt),
     pagoRequeridoTag: tagsTxt.includes('pago_anticipado_requerido'),
+    sinTarifaTag: tagsTxt.includes('ciudad_sin_tarifa'),
     retiroTag: tagsTxt.includes('retiro_en_casa'),
     direccionOk: direccionUtilizable({ direccion, notas: [notas, primero('Notes')].filter(Boolean).join('\n'), ciudad }),
   }
@@ -1239,6 +1240,7 @@ function salidaDePedido(p, o = {}) {
     courier: cubierto ? (o.transportadora ?? p.transportadora ?? 'otra') : null,
     sinCoberturaTag: !!p.sinCoberturaTag,
     pagoRequeridoTag: !!p.pagoRequeridoTag,
+    sinTarifaTag: !!p.sinTarifaTag,
     // Sin la tabla cargada: con SIN_COBERTURA (lo pone pedidos-trabados solo a ciudades reconocidas) es sin cobertura;
     // si no, la ciudad está por confirmar (nunca "sin cobertura" a una ciudad que nadie reconoce).
     ciudadReconocida: tabla ? tabla.ciudad_reconocida : !!p.sinCoberturaTag,
@@ -2311,7 +2313,7 @@ export default function DespachoPagina() {
       // 12-10 / 29-10: sin cobertura (o ciudad no reconocida) y todavía fuera de Ventas → "No sale hoy" con el motivo.
       const noSale = noSaleVoltra(pedidos.map(p => conMotorDe.get(p) || p), { envioPorRef, enVentas: new Set(cuenta.keys()), forzados: forzadosV })
       setVoltraNoSale(noSale)
-      const decidir = noSale.filter(x => x.clave === 'sin_cobertura' || x.clave === 'ciudad').length
+      const decidir = noSale.filter(x => x.clave === 'sin_cobertura' || x.clave === 'ciudad' || x.clave === 'ciudad_sin_tarifa').length
       if (decidir && !silencioso) {
         toast(`${decidir} pedido(s) de Voltra sin courier todavía: ver "No sale hoy" (no se pasaron a Ventas)`, 'info')
       }

@@ -228,6 +228,7 @@ export function armarLista(filas: PedidoShopify[], ventas: VentaDespacho[], refs
       courier: tiene(tags, "sin_cobertura") && !p.pagado ? null : p.courier,
       sinCoberturaTag: tiene(tags, "sin_cobertura"),
       pagoRequeridoTag: tiene(tags, "pago_anticipado_requerido"),
+      sinTarifaTag: tiene(tags, "ciudad_sin_tarifa"),
       // Sin dato de la tabla y sin SIN_COBERTURA: la lista vieja tampoco la conoce → ciudad por confirmar, no "sin cobertura".
       ciudadReconocida: cob ? cob.ciudad_reconocida : tiene(tags, "sin_cobertura"),
     });
@@ -259,7 +260,7 @@ export function armarLista(filas: PedidoShopify[], ventas: VentaDespacho[], refs
 // 02-11 (#1176): también lo que iba a salir contra entrega: la lista vieja puede darle courier a una ciudad sin cobranza.
 export const ciudadesAConsultar = (l: ListaDespacho) =>
   [...new Set([
-    ...l.noDespachar.filter((x) => x.clave === "sin_cobertura" || x.clave === "ciudad").flatMap((x) => [x.p.ciudad.trim(), String(x.p.ciudadEnvio ?? "").trim()]),
+    ...l.noDespachar.filter((x) => x.clave === "sin_cobertura" || x.clave === "ciudad" || x.clave === "ciudad_sin_tarifa").flatMap((x) => [x.p.ciudad.trim(), String(x.p.ciudadEnvio ?? "").trim()]),
     ...[...l.porCourier.values()].flat().filter((p) => !p.pagado).map((p) => p.ciudad.trim()),
   ].filter(Boolean))];
 

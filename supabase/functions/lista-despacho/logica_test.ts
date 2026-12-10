@@ -224,3 +224,19 @@ Deno.test("30-11: pedido editado en Shopify cobra el total actual y no arma la l
   assert(t.includes("Cobrar Gs 158.000") && !t.includes("207.000"));
   assert(!/Parches/i.test(t));
 });
+
+Deno.test("10-12: CIUDAD_SIN_TARIFA → 'Ciudad sin tarifa' a cargo de Enrique; con la tarifa cargada sale normal", () => {
+  const sin = new Map([["Pueblo Inventado", { ciudad_reconocida: false, sin_cobertura: true, sugerido: null }]]);
+  const l = armarLista([ped(80, "CONFIRMADO, CIUDAD_SIN_TARIFA", [["Raspador", 1]], {}, null, "Pueblo Inventado")], [], new Set(), AHORA, sin);
+  assertEquals(l.noDespachar.map((x) => [x.p.nombre, x.clave]), [["#80", "ciudad_sin_tarifa"]]);
+  assert(ciudadesAConsultar(l).includes("Pueblo Inventado"));
+  const t = textoLista(l, AHORA)!;
+  assert(t.includes("Ciudad sin tarifa") && t.includes("resuelve Enrique"));
+  // Pasada sin tabla: igual frena (no sale por la lista vieja).
+  const l0 = armarLista([ped(80, "CONFIRMADO, CIUDAD_SIN_TARIFA", [["Raspador", 1]], {}, null, "Pueblo Inventado")], [], new Set(), AHORA);
+  assertEquals(l0.noDespachar.map((x) => x.clave), ["ciudad_sin_tarifa"]);
+  // Se cargó la tarifa: la tabla la reconoce con courier → sale aunque la etiqueta siga (la saca pedidos-trabados).
+  const con = new Map([["Pueblo Inventado", { ciudad_reconocida: true, sin_cobertura: false, sugerido: "pap" }]]);
+  const l2 = armarLista([ped(80, "CONFIRMADO, CIUDAD_SIN_TARIFA", [["Raspador", 1]], {}, null, "Pueblo Inventado")], [], new Set(), AHORA, con);
+  assertEquals(l2.porCourier.get("pap")?.map((p) => p.nombre), ["#80"]);
+});

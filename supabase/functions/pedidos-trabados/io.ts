@@ -165,7 +165,7 @@ export const idCandadoAuto = (accion: Accion, orderId: number) => `auto_${accion
 /** Candados auto_* ya tomados para estos pedidos. */
 export async function candadosTomados(ids: number[]): Promise<Set<string>> {
   if (!ids.length) return new Set();
-  const claves = ids.flatMap((id) => (["agregar_confirmado", "cancelar", "agregar_faltan_datos", "quitar_faltan_datos", "completar_direccion", "ciudad_desde_pin", "corroborar_ciudad_pin", "cancelar_pago_requerido", "revisar_comprobante_pago_requerido", "avisar_sin_cobertura", "cancelar_sin_cobertura", "revisar_comprobante_sin_cobertura", "avisar_jawflex_pap", "pedir_ciudad"] as Accion[]).map((a) => idCandadoAuto(a, id)));
+  const claves = ids.flatMap((id) => (["agregar_confirmado", "cancelar", "agregar_faltan_datos", "quitar_faltan_datos", "completar_direccion", "ciudad_desde_pin", "corroborar_ciudad_pin", "cancelar_pago_requerido", "revisar_comprobante_pago_requerido", "avisar_sin_cobertura", "cancelar_sin_cobertura", "revisar_comprobante_sin_cobertura", "avisar_jawflex_pap", "pedir_ciudad", "marcar_ciudad_sin_tarifa", "quitar_ciudad_sin_tarifa"] as Accion[]).map((a) => idCandadoAuto(a, id)));
   const { data, error } = await db().from("eventos_crudos").select("id_externo").eq("fuente", "shopify").in("id_externo", claves);
   if (error) throw new Error(`eventos_crudos: ${error.message}`);
   return new Set((data ?? []).map((x) => x.id_externo as string));
@@ -411,6 +411,8 @@ export async function ejecutar(accion: Accion, orderId: number, notas = "", dire
   if (accion === "agregar_confirmado") return await etiqueta(orderId, "CONFIRMADO", true);
   if (accion === "agregar_faltan_datos") return await etiqueta(orderId, "FALTAN_DATOS", true);
   if (accion === "quitar_faltan_datos") return await etiqueta(orderId, "FALTAN_DATOS", false);
+  if (accion === "marcar_ciudad_sin_tarifa") return await etiqueta(orderId, "CIUDAD_SIN_TARIFA", true);
+  if (accion === "quitar_ciudad_sin_tarifa") return await etiqueta(orderId, "CIUDAD_SIN_TARIFA", false);
   // 16-11: vuelve a contra entrega: primero la marca nueva, después se quita SIN_COBERTURA (si falla, queda como estaba).
   if (accion === "recuperar_cobertura") return (await etiqueta(orderId, "COBERTURA_RECUPERADA", true)) ?? await etiqueta(orderId, "SIN_COBERTURA", false);
   return await cancelarEnShopify(orderId);

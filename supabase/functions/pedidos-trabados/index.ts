@@ -34,7 +34,9 @@ async function automatico(simular: boolean) {
     const pinIntentado = tomados.has(idCandadoAuto("ciudad_desde_pin", p.shopifyOrderId));
     // 05-11: la ciudad se corrobora con el pin una vez por pedido (máx. 5 por corrida: cada una consulta Photon).
     const pinCorroborado = tomados.has(idCandadoAuto("corroborar_ciudad_pin", p.shopifyOrderId)) || pinsEstaCorrida >= 5;
-    for (const a of accionesPara(p, ahora, puse, coberturas, sinCob, pinIntentado, pinCorroborado)) {
+    // 10-12: ya se le pidió la ciudad al cliente (con pin y sigue desconocida → CIUDAD_SIN_TARIFA).
+    const pedirCiudadHecho = tomados.has(idCandadoAuto("pedir_ciudad", p.shopifyOrderId));
+    for (const a of accionesPara(p, ahora, puse, coberturas, sinCob, pinIntentado, pinCorroborado, pedirCiudadHecho)) {
       if (a === "corroborar_ciudad_pin") pinsEstaCorrida++;
       const id = idCandadoAuto(a, p.shopifyOrderId);
       if (tomados.has(id)) continue; // ya se hizo una vez: si alguien lo deshizo a mano, se respeta

@@ -263,3 +263,25 @@ Deno.test("recuperar_cobertura: SIN_COBERTURA en ciudad con cobertura vuelve a c
   assertEquals(revisarCoberturaDe(sc()), true);
   assertEquals(revisarCoberturaDe(sc({ tags: ["CONFIRMADO", "SIN_COBERTURA", "PAGADO"] })), false);
 });
+
+// 10-12 (#1325, #1346): pin + ciudad que ningún courier tiene en la tabla. Datos inventados (pueblo y coordenadas falsos).
+Deno.test("10-12: con pin, pin buscado y ciudad ya pedida, sigue desconocida → CIUDAD_SIN_TARIFA y se saca FALTAN_DATOS", () => {
+  const p = base({ nombre: "#9325", direccion: "Calle Inventada 99, Mapa: https://maps.google.com/?q=-25.1000000,-57.5000000", ciudad: "Pueblo Inventado", tags: ["CONFIRMADO", "FALTAN_DATOS", "CIUDAD_POR_PIN"] });
+  const m = new Map([["Pueblo Inventado", DESCONOCIDA]]);
+  // Todavía no se le pidió la ciudad: igual que antes (pedir_ciudad; FALTAN_DATOS queda).
+  assertEquals(accionesPara(p, AHORA, true, m, undefined, true, true, false), ["pedir_ciudad"]);
+  // Ya se le pidió (candado auto_pedir_ciudad): no falta nada del cliente, falta la tarifa.
+  assertEquals(accionesPara(p, AHORA, true, m, undefined, true, true, true), ["marcar_ciudad_sin_tarifa", "quitar_faltan_datos"]);
+  // FALTAN_DATOS puesta a mano: se respeta.
+  assertEquals(accionesPara(p, AHORA, false, m, undefined, true, true, true), ["marcar_ciudad_sin_tarifa"]);
+  // Ya marcado y sin FALTAN_DATOS: nada más.
+  assertEquals(accionesPara({ ...p, tags: ["CONFIRMADO", "CIUDAD_SIN_TARIFA"] }, AHORA, true, m, undefined, true, true, true), []);
+  // Se cargó la tarifa (ciudad reconocida con courier): se saca la marca y sale normal.
+  assertEquals(accionesPara({ ...p, tags: ["CONFIRMADO", "CIUDAD_SIN_TARIFA"] }, AHORA, true, new Map([["Pueblo Inventado", CON]]), undefined, true, true, true), ["quitar_ciudad_sin_tarifa"]);
+});
+
+Deno.test("10-12: sin pin, la ciudad desconocida sigue siendo un dato del cliente (nunca CIUDAD_SIN_TARIFA)", () => {
+  const p = base({ nombre: "#9346", direccion: "Calle Inventada 1234 c/ Otra", ciudad: "Pueblo Inventado" });
+  const m = new Map([["Pueblo Inventado", DESCONOCIDA]]);
+  assertEquals(accionesPara(p, AHORA, false, m, undefined, true, true, true), ["pedir_ciudad", "agregar_faltan_datos"]);
+});

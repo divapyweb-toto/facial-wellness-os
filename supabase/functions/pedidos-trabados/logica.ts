@@ -25,11 +25,16 @@
 //      alcanzó, se le pide al cliente (pedir_ciudad) y queda FALTAN_DATOS. Sin dato de la rpc (falló) → no se decide.
 //      02-11 (#1176 Filadelfia): la cobranza sale solo de la tabla; la lista vieja ya no es respaldo. Las ciudades reales
 //      sin cobranza están en la tabla con aplica_cobranza=false, así que dan ciudad reconocida y SIN_COBERTURA.
+//      10-12 (#1325 Cerrito, #1346 Emboscada: 12 y 8 días trabados): con pin, la ciudad del pin ya se buscó y al cliente
+//      ya se le pidió la ciudad (candado auto_pedir_ciudad), y sigue sin reconocerse → al cliente no le falta nada: falta
+//      la TARIFA (ningún courier tiene la ciudad en tarifas_courier). Etiqueta CIUDAD_SIN_TARIFA, se saca FALTAN_DATOS
+//      (si la puso el sistema) y Despacho/lista muestran "Ciudad sin tarifa" a cargo de Enrique (preguntar al courier).
+//      Si después la ciudad se reconoce (se cargó la tarifa o el cliente dio otra), se saca CIUDAD_SIN_TARIFA.
 // Cada acción se hace una sola vez por pedido (candado en eventos_crudos): si Enrique la deshace a mano, se respeta.
 
 import { direccionUtilizable as direccionUtilizableRegla, tienePin as tienePinRegla } from "../_shared/sale_hoy.js";
 
-export type Accion = "agregar_confirmado" | "cancelar" | "agregar_faltan_datos" | "quitar_faltan_datos" | "completar_direccion" | "ciudad_desde_pin" | "avisar_sin_cobertura" | "cancelar_sin_cobertura" | "revisar_comprobante_sin_cobertura" | "avisar_jawflex_pap" | "pedir_ciudad" | "corroborar_ciudad_pin" | "cancelar_pago_requerido" | "revisar_comprobante_pago_requerido" | "recuperar_cobertura";
+export type Accion = "agregar_confirmado" | "cancelar" | "agregar_faltan_datos" | "quitar_faltan_datos" | "completar_direccion" | "ciudad_desde_pin" | "avisar_sin_cobertura" | "cancelar_sin_cobertura" | "revisar_comprobante_sin_cobertura" | "avisar_jawflex_pap" | "pedir_ciudad" | "corroborar_ciudad_pin" | "cancelar_pago_requerido" | "revisar_comprobante_pago_requerido" | "recuperar_cobertura" | "marcar_ciudad_sin_tarifa" | "quitar_ciudad_sin_tarifa";
 
 export interface PedidoAbierto {
   shopifyOrderId: number;
@@ -201,6 +206,9 @@ export function accionSinCobertura(p: PedidoAbierto, ahora: Date, s?: EstadoSinC
   return s.adjuntoDespues ? "revisar_comprobante_sin_cobertura" : "cancelar_sin_cobertura";
 }
 
+/** 10-12: ciudad que ningún courier tiene en tarifas_courier (con pin y ya preguntada): la resuelve Enrique con el courier. */
+export const TAG_CIUDAD_SIN_TARIFA = "CIUDAD_SIN_TARIFA";
+
 /** 05-11: etiqueta que pone el bot (WhatsApp API) al pedir pago anticipado a un cliente con devoluciones; candado auto_pago_requerido. */
 export const TAG_PAGO_REQUERIDO = "PAGO_ANTICIPADO_REQUERIDO";
 
@@ -209,7 +217,7 @@ export const TAG_PAGO_REQUERIDO = "PAGO_ANTICIPADO_REQUERIDO";
  * sugerir_courier por ciudad (claveCobertura). `pinIntentado` = ya se buscó una vez la ciudad del pin (candado
  * auto_ciudad_desde_pin): si la ciudad sigue sin reconocerse, se le pide al cliente.
  */
-export function accionesPara(p: PedidoAbierto, ahora: Date, puseFaltanDatos: boolean, coberturas?: MapaCobertura, sinCob?: MapaSinCobertura, pinIntentado = false, pinCorroborado = true): Accion[] {
+export function accionesPara(p: PedidoAbierto, ahora: Date, puseFaltanDatos: boolean, coberturas?: MapaCobertura, sinCob?: MapaSinCobertura, pinIntentado = false, pinCorroborado = true, pedirCiudadHecho = false): Accion[] {
   const a: Accion[] = [];
   if (p.estado === "cancelado_cliente" || (tiene(p, "CANCELADO_CLIENTE") && p.estado !== "confirmado")) {
     const t = p.actualizadoEn ? Date.parse(p.actualizadoEn) : NaN;
@@ -241,10 +249,14 @@ export function accionesPara(p: PedidoAbierto, ahora: Date, puseFaltanDatos: boo
   // 29-10: ciudad que no está en las tablas → nunca SIN_COBERTURA: primero el pin (una vez), si no, preguntarle al cliente.
   const desconocida = necesitaCobertura(p) && ciudadDesconocida(p.ciudad, cob);
   const pedirCiudad = desconocida && (!coordenadasPin(p) || pinIntentado);
-  if (desconocida) a.push(pedirCiudad ? "pedir_ciudad" : "ciudad_desde_pin");
+  // 10-12: con pin, pin ya buscado y ciudad ya pedida, y sigue desconocida → falta la tarifa, no un dato del cliente.
+  const sinTarifa = pedirCiudad && pedirCiudadHecho && !!coordenadasPin(p);
+  if (sinTarifa) { if (!tiene(p, TAG_CIUDAD_SIN_TARIFA)) a.push("marcar_ciudad_sin_tarifa"); }
+  else if (desconocida) a.push(pedirCiudad ? "pedir_ciudad" : "ciudad_desde_pin");
   else if (necesitaCobertura(p) && sinCobertura(p.ciudad, cob)) a.push("avisar_sin_cobertura");
   else if (necesitaAvisoJawflexPap(p, cob)) a.push("avisar_jawflex_pap");
-  const ok = direccionUtilizable(p) && !pedirCiudad;
+  if (cob?.ciudad_reconocida === true && tiene(p, TAG_CIUDAD_SIN_TARIFA)) a.push("quitar_ciudad_sin_tarifa");
+  const ok = direccionUtilizable(p) && (!pedirCiudad || sinTarifa);
   if (!ok && !tiene(p, "FALTAN_DATOS") && !tiene(p, "RETIRO_EN_CASA")) a.push("agregar_faltan_datos");
   if (ok && tiene(p, "FALTAN_DATOS") && puseFaltanDatos) a.push("quitar_faltan_datos");
   return a;

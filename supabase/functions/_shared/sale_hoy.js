@@ -93,6 +93,8 @@ export const MOTIVOS = {
   comprobante: { motivo: 'Comprobante', quien: 'Enrique', detalle: 'mandó comprobante: verificá el pago antes de despachar' },
   faltan_datos: { motivo: 'Faltan datos', quien: 'bot', detalle: 'falta la dirección: sin pin ni calle o zona con ciudad (se le pide al cliente)' },
   ciudad: { motivo: 'Faltan datos', quien: 'sistema', detalle: 'ciudad no reconocida: se busca por el pin o se le pide al cliente' },
+  // 10-12 (#1325 Cerrito, #1346 Emboscada): el cliente dio pin y ciudad, pero ningún courier tiene esa ciudad en la tabla.
+  ciudad_sin_tarifa: { motivo: 'Ciudad sin tarifa', quien: 'Enrique', detalle: 'ningún courier tiene esa ciudad en la tabla: preguntá a los couriers si llegan y cargá la tarifa' },
   pago_requerido: { motivo: 'Espera pago anticipado', quien: 'sistema', detalle: 'cliente con devoluciones: se le pidió pagar por adelantado (sin pago a las 48 h se cancela)' },
   sin_cobertura: { motivo: 'Sin cobertura', quien: 'sistema', detalle: 'ningún courier cobra ahí: espera el pago anticipado (ofrecido; sin pago a las 48 h se cancela)' },
   no_recibe: { motivo: 'No recibe', quien: 'Enrique', detalle: 'historial de no recepción: habilitalo o pedí pago anticipado' },
@@ -108,7 +110,8 @@ const noSale = (clave) => ({ sale: false, clave, ...MOTIVOS[clave] })
  *   cancelado, retiro (RETIRO_EN_CASA), confirmado, pagado (antes de la entrega), comprobante (sin verificar),
  *   faltanDatos (tag FALTAN_DATOS u otro dato de entrega faltante), direccionOk (default true),
  *   courier ('pap' | 'lucero' | 'otra' con cobertura, o null), sinCoberturaTag (SIN_COBERTURA),
- *   ciudadReconocida (true / false / null = no se sabe), bloqueadoRiesgo, bloqueadoCiudad, sinFlete.
+ *   ciudadReconocida (true / false / null = no se sabe), bloqueadoRiesgo, bloqueadoCiudad, sinFlete,
+ *   sinTarifaTag (CIUDAD_SIN_TARIFA, 10-12).
  * Salida: { oculto: true } (cancelado) · { retiro: true, clave: 'retiro', … } · { sale: true, courier } · { sale: false, clave, motivo, quien, detalle }.
  */
 export function decidirSalida(p = {}) {
@@ -118,6 +121,9 @@ export function decidirSalida(p = {}) {
   if (p.comprobante && !p.pagado) return noSale('comprobante')
   // 05-11: cliente con devoluciones previas: el bot le pidió pagar por adelantado (PAGO_ANTICIPADO_REQUERIDO).
   if (p.pagoRequeridoTag && !p.pagado) return noSale('pago_requerido')
+  // 10-12: CIUDAD_SIN_TARIFA (la pone pedidos-trabados): no falta nada del cliente, falta la tarifa. Si ya hay courier
+  // (se cargó la tarifa) o está pagado, no frena.
+  if (p.sinTarifaTag && !p.courier && !p.pagado && p.ciudadReconocida !== true) return noSale('ciudad_sin_tarifa')
   if (p.faltanDatos || p.direccionOk === false) return noSale(p.ciudadReconocida === false && !p.courier ? 'ciudad' : 'faltan_datos')
   if (!p.courier && !p.pagado) {
     // 29-10 (#1150 "Casa"): una ciudad que no está en las tablas NUNCA es "sin cobertura": primero hay que saber cuál es.
