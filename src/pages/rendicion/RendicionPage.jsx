@@ -7,7 +7,7 @@ import { sanearEntrega } from '../../lib/estadosPaP'
 import { fetchAll } from '../../lib/fetchAll'
 import { useToast } from '../../lib/toast'
 import { parsearFilasRendicion, conciliarRendicion, combinarArchivosRendicion, esArchivoRendicion } from '../../lib/conciliacionRendicion'
-import { esRendicionLucero, parsearRendicionLucero, rendicionLuceroAEntregas, resumenRendicionLucero, categoriaLucero, FUENTES, conFuente, lotesUniformes, idEventoRendicion, conservarFechaEntrega } from '../../lib/rendicionLucero'
+import { esRendicionLucero, parsearRendicionLucero, rendicionLuceroAEntregas, resumenRendicionLucero, categoriaLucero, FUENTES, conFuente, lotesUniformes, idEventoRendicion, conservarFechaEntrega, corregirFechaLote, fechaDesdeNombreArchivo, guiaLucero } from '../../lib/rendicionLucero'
 import { soloColumnasEntregas } from '../../lib/estadosPaP'
 import { Truck, Clock, AlertTriangle, TrendingUp, CheckCircle, Wallet, CalendarClock, Upload, FileCheck } from 'lucide-react'
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, Cell } from 'recharts'
@@ -312,7 +312,15 @@ export default function RendicionPage() {
 
       // ── LUCERO: el archivo crea los registros de entrega (no existen todavía) ──
       if (deLucero.length) {
-        const lotes = deLucero.map(a => parsearRendicionLucero(a.crudo))
+        let lotes = deLucero.map(a => ({ ...parsearRendicionLucero(a.crudo), archivo: a.nombre }))
+        // 10-12: fecha del lote imposible (antes de su última entrega) → fecha del archivo. Ver corregirFechaLote.
+        try {
+          const clavesLote = lotes.flatMap(l => (l.items || []).map(it => guiaLucero(it.referencia)))
+          const { data: prevF } = await supabase.from('entregas').select('nro_guia_pap, fecha_entrega').in('nro_guia_pap', clavesLote)
+          const fEnt = {}
+          ;(prevF || []).forEach(p => { if (p.fecha_entrega) fEnt[p.nro_guia_pap] = p.fecha_entrega })
+          lotes = lotes.map(l => corregirFechaLote(l, fEnt, fechaDesdeNombreArchivo(l.archivo)))
+        } catch (e) { console.warn('fecha del lote:', e?.message) }
         let registrosCrudos = lotes.flatMap(rendicionLuceroAEntregas)
 
         // Buscar la fecha de despacho que el placeholder ya tenía guardada
@@ -354,7 +362,7 @@ export default function RendicionPage() {
             .upsert({ fuente: 'courier', id_externo: idEvento, payload: cuerpo }, { onConflict: 'fuente,id_externo', ignoreDuplicates: true })
           if (errEv) { console.warn('eventos_crudos (rendición):', errEv.message); idEvento = null }
         } catch (e) { console.warn('eventos_crudos (rendición):', e?.message); idEvento = null }
-        const resumenes = lotes.map(l => ({ ...resumenRendicionLucero(l), lote: l.lote, fecha: l.fecha, estadoLote: l.estadoLote, pagado: l.pagado, totalPago: l.totalPago, tarifas: l.tarifas, bruto: l.bruto }))
+        const resumenes = lotes.map(l => ({ ...resumenRendicionLucero(l), lote: l.lote, fecha: l.fecha, fechaOriginal: l.fechaOriginal, fechaCorregida: l.fechaCorregida, ultimaEntrega: l.ultimaEntrega, estadoLote: l.estadoLote, pagado: l.pagado, totalPago: l.totalPago, tarifas: l.tarifas, bruto: l.bruto }))
         const noCuadra = resumenes.filter(r => !r.todoCuadra)
         // Guardado tolerante: si la base todavía no tiene alguna columna (ej.
         // `transportadora` cuando falta correr la migración), se la saca y se
@@ -809,13 +817,18 @@ export default function RendicionPage() {
             {resumenLucero.map((r, i) => (
               <div key={i} style={{ marginBottom: i < resumenLucero.length - 1 ? 14 : 0 }}>
                 <div style={{ fontSize: 12, marginBottom: 6 }}>
-                  <b>Lote {r.lote}</b> · {r.fecha} · {r.cantidad} envío{r.cantidad !== 1 ? 's' : ''} ·{' '}
+                  <b>Lote {r.lote ? '#' + r.lote : '(sin número)'}</b> · {r.fecha} · {r.cantidad} envío{r.cantidad !== 1 ? 's' : ''} ·{' '}
                   <span style={{ color: r.pagado ? 'var(--green)' : 'var(--orange, #f59e0b)', fontWeight: 700 }}>
                     {`depositado (llega a tu cuenta ~30 min después de este archivo)`}
                   </span>
                 </div>
+                {r.fechaCorregida && (
+                  <div style={{ fontSize: 11, marginBottom: 6, color: 'var(--orange, #f59e0b)' }}>
+                    ⚠ Lucero puso fecha {r.fechaOriginal || '(vacía)'}{r.ultimaEntrega ? `, imposible: hay entregas del ${r.ultimaEntrega}` : ''}. Se guardó {r.fecha} (fecha del archivo).
+                  </div>
+                )}
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8 }}>
-                  <div className="kpi-card"><div className="kpi-label">Bruto cobrado</div><div className="kpi-value" style={{ fontSize: 16 }}>{formatGs(r.bruto)}</div></div>
+                  <div className="kpi-card"><div className="kpi-label">{r.brutoEnCabecera ? 'Bruto cobrado' : 'Bruto cobrado (suma del detalle)'}</div><div className="kpi-value" style={{ fontSize: 16 }}>{formatGs(r.brutoEnCabecera ? r.bruto : r.sumaCobrar)}</div></div>
                   <div className="kpi-card"><div className="kpi-label">Fletes Lucero</div><div className="kpi-value" style={{ fontSize: 16, color: 'var(--red)' }}>−{formatGs(r.tarifas)}</div></div>
                   <div className="kpi-card"><div className="kpi-label">Te depositan</div><div className="kpi-value" style={{ fontSize: 16, color: 'var(--green)' }}>{formatGs(r.totalPago)}</div></div>
                 </div>

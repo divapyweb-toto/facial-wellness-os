@@ -143,7 +143,8 @@ export function parsearRendicionLucero(rowsRaw) {
   const headers = (filas[filaTabla] || []).map(normHeader)
   const col = (nombre) => headers.indexOf(nombre)
   const iCodigo = col('codigo operacion')
-  const iEnvio  = col('envioid')
+  // 10-12: el formato nuevo de Lucero trae "ID" (= número de guía) en lugar de ItemID + EnvioID.
+  const iEnvio  = col('envioid') >= 0 ? col('envioid') : col('id')
   const iItemId = col('itemid')
   const iCli    = col('cliente recibe')
   const iEstado = col('estadofinal')
@@ -153,8 +154,18 @@ export function parsearRendicionLucero(rowsRaw) {
   const iTarifa = col('tarifa')
   const iCobrar = col('totalcobrar')
   const iPago   = col('pagocliente')
+  const iFulfil = col('fulfillment')
 
   const resumen = leerResumen(filas, filaTabla)
+  // 10-12: el formato nuevo no trae la fila "Lote | N": el número viene en el título ("Rendición lote #1788").
+  if (resumen['lote'] == null) {
+    for (let i = 0; i < filaTabla && resumen['lote'] == null; i++) {
+      for (const c of (filas[i] || [])) {
+        const m = /lote\s*#?\s*(\d+)/i.exec(String(c ?? ''))
+        if (m) { resumen['lote'] = m[1]; break }
+      }
+    }
+  }
   const estadoLote = String(resumen['estado'] ?? '').toLowerCase().trim()
   // El lote se considera COBRADO solo si Lucero dice que ya pagó. 'pendiente'
   // significa que la rendición está emitida pero la plata todavía no llegó.
@@ -179,6 +190,7 @@ export function parsearRendicionLucero(rowsRaw) {
       tarifa: iTarifa >= 0 ? montoSano(f[iTarifa]) : 0,          // flete REAL que cobró Lucero
       totalCobrar: iCobrar >= 0 ? montoSano(f[iCobrar]) : 0,      // lo que pagó el cliente
       pagoCliente: iPago >= 0 ? montoSano(f[iPago]) : 0,          // lo que te deposita Lucero
+      fulfillment: iFulfil >= 0 ? montoSano(f[iFulfil]) : 0,      // 10-12: cargo de depósito/armado (formato nuevo)
     })
   }
 
@@ -189,9 +201,12 @@ export function parsearRendicionLucero(rowsRaw) {
     generadoEn: fechaLucero(resumen['generadoen']),
     estadoLote: estadoLote || 'pendiente',
     pagado,
-    bruto: num(resumen['bruto']),
+    // 10-12: null = la cabecera NO trae ese total (formato nuevo sin "Bruto"). No es lo mismo que 0:
+    // con 0 se comparaba contra la suma del detalle y daba un falso "no cuadra".
+    bruto: 'bruto' in resumen ? num(resumen['bruto']) : null,
     tarifas: num(resumen['tarifas']),
     multas: num(resumen['multas']),
+    fulfillment: 'fulfillment' in resumen ? num(resumen['fulfillment']) : null,
     totalPago: num(resumen['totalpago']),
     items,
   }
@@ -249,7 +264,8 @@ export function rendicionLuceroAEntregas(parsed) {
       neto_depositado: it.pagoCliente,
       // ID interno de Lucero, guardado solo para referencia/auditoría — NO se
       // usa como clave de cruce (eso lo hace guiaLucero con la referencia).
-      guia_transportadora: it.envioId || null,
+      // 10-12: sin número de guía en el archivo, la clave no va: mandar null borraba la guía guardada.
+      ...(it.envioId ? { guia_transportadora: it.envioId } : {}),
       // Mejor proxy disponible (Lucero no manda fecha de entrega separada), solo para entregados. 02-12: si la fila ya tenía
       // fecha de entrega, conservarFechaEntrega la saca del upsert y no se pisa (VT-1256 pasó del 19-11 al 27-11).
       fecha_entrega: cat === 'entregado' ? fecha : null,
@@ -300,19 +316,24 @@ export function resumenRendicionLucero(parsed) {
     diferencia: (cabecera || 0) - (calculado || 0),
     ok: (cabecera || 0) === (calculado || 0),
   })
+  const sumaFulfillment = items.reduce((s, i) => s + (i.fulfillment || 0), 0)
+  // 10-12: solo se compara lo que la cabecera trae (el formato nuevo no tiene "Bruto").
   const detalle = [
-    comparar('Bruto cobrado', parsed.bruto, sumaCobrar),
+    parsed.bruto == null ? null : comparar('Bruto cobrado', parsed.bruto, sumaCobrar),
     comparar('Tarifas', parsed.tarifas, sumaTarifas),
+    parsed.fulfillment == null ? null : comparar('Fulfillment', parsed.fulfillment, sumaFulfillment),
     comparar('Total a depositar', parsed.totalPago, sumaPago),
-  ]
+  ].filter(Boolean)
+  const okDe = (et) => (detalle.find(d => d.etiqueta === et) || { ok: true }).ok
   const cuadra = {
-    bruto: detalle[0].ok, tarifas: detalle[1].ok, totalPago: detalle[2].ok,
+    bruto: okDe('Bruto cobrado'), tarifas: okDe('Tarifas'), totalPago: okDe('Total a depositar'),
   }
   const diferencias = detalle.filter(d => !d.ok)
   return {
     cantidad: items.length,
     porCat,
-    sumaTarifas, sumaCobrar, sumaPago,
+    sumaTarifas, sumaCobrar, sumaPago, sumaFulfillment,
+    brutoEnCabecera: parsed.bruto != null,
     cuadra, detalle, diferencias, montoDevuelto,
     todoCuadra: diferencias.length === 0,
   }
@@ -428,4 +449,29 @@ export function conservarFechaEntrega(registros, fechaPorGuia) {
     delete o.dias_entrega
     return o
   })
+}
+
+// ═══════════════════════════════════════════════════════════
+// 10-12 · FECHA DEL LOTE IMPOSIBLE
+// Lucero mandó el lote #1802 con fecha 04-11 cuando sus entregas eran del 27 al 30-11 (y el lote anterior, #1788,
+// era del 04-12). Esa fecha iba a fecha_rendido y ponía en noviembre plata depositada en diciembre. Un lote no
+// puede rendirse antes de su última entrega: si pasa, se usa la fecha del nombre del archivo
+// (rendicion_..._AAAAMMDD_HHMMSS.xlsx) o, si no hay, la última entrega; y se avisa en pantalla.
+// ═══════════════════════════════════════════════════════════
+export function fechaDesdeNombreArchivo(nombre) {
+  const m = /_(\d{4})(\d{2})(\d{2})_\d{6}/.exec(String(nombre || ''))
+  return m ? `${m[1]}-${m[2]}-${m[3]}` : null
+}
+
+export function corregirFechaLote(lote, fechaEntregaPorGuia = {}, fechaArchivo = null) {
+  const entregas = (lote.items || [])
+    .map(it => fechaEntregaPorGuia[guiaLucero(it.referencia)])
+    .filter(Boolean).map(f => String(f).slice(0, 10)).sort()
+  const ultimaEntrega = entregas.length ? entregas[entregas.length - 1] : null
+  const sinFecha = !lote.fecha
+  const imposible = !!(lote.fecha && ultimaEntrega && lote.fecha < ultimaEntrega)
+  if (!sinFecha && !imposible) return lote
+  const nueva = (fechaArchivo && (!ultimaEntrega || fechaArchivo >= ultimaEntrega)) ? fechaArchivo : ultimaEntrega
+  if (!nueva) return lote
+  return { ...lote, fecha: nueva, fechaOriginal: lote.fecha || null, fechaCorregida: true, ultimaEntrega }
 }
